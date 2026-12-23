@@ -106,7 +106,9 @@
   var autoScroll = true;
   var rawLogLines = [];
   var lastLevel = "INFO";
-  var skipOnce = {};
+  var skipOnce = Object.create(null);
+  var logStream = null;
+  var logLoad = 0;
   var activeLevelFilter = "ALL";
   var activeSearchQuery = "";
   var pendingLines = [];                // SSE lines waiting for the next animation frame
@@ -770,25 +772,33 @@
     updateLogCounters();
   }
 
+  function clearLogRows() {
+    if (rowsBox) rowsBox.textContent = "";
+    rawLogLines = [];
+    pendingLines = [];
+    skipOnce = Object.create(null);
+  }
+
   function loadLines(count, replace) {
+    var load = ++logLoad;
     return fetch("/api/logs?lines=" + count, { cache: "no-store" })
       .then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
       .then(function (doc) {
-        if (!rowsBox || !logBox) return doc;
+        if (load !== logLoad || !rowsBox || !logBox) return;
 
         var oldHeight = logBox.scrollHeight;
         var oldTop = logBox.scrollTop;
 
-        rowsBox.textContent = "";
-        rawLogLines = [];
-        skipOnce = {};
-
-        doc.lines.slice(-40).forEach(function (l) {
-          skipOnce[l] = (skipOnce[l] || 0) + 1;
-        });
+        clearLogRows();
+        // File history can overlap the stream. An in-memory snapshot shares its cursor with the tail.
+        if (doc.file_history) {
+          doc.lines.slice(-40).forEach(function (line) {
+            skipOnce[line] = (skipOnce[line] || 0) + 1;
+          });
+        }
 
         var keep = autoScroll;
         var frag = document.createDocumentFragment();
@@ -810,22 +820,34 @@
         } else {
           scrollBottom();
         }
-        return doc;
+        openStream(doc.cursor || doc.last_seq);
       });
   }
 
-  function openStream(afterSeq) {
+  function logConnectionState(state, label) {
     var conn = $("conn");
-    var es = new EventSource("/api/logs/stream?after=" + (afterSeq || 0));
+    if (conn) {
+      conn.setAttribute("data-state", state);
+      safeSetText(conn.querySelector(".conn-label") || conn, label);
+    }
+  }
 
+  function startLogViewer() {
+    loadLines(FIRST_LINES, false).catch(function () {
+      if (!logStream) openStream(0);
+    });
+  }
+
+  function openStream(cursor) {
+    if (logStream) logStream.close();
+    var es = new EventSource("/api/logs/stream?after=" + encodeURIComponent(cursor || 0));
+    logStream = es;
     es.onopen = function () {
-      if (conn) {
-        conn.setAttribute("data-state", "live");
-        safeSetText(conn.querySelector(".conn-label") || conn, "live");
-      }
+      if (es === logStream) logConnectionState("live", "live");
     };
 
     es.onmessage = function (ev) {
+      if (es !== logStream) return;
       try {
         var data = JSON.parse(ev.data);
         if (data && data.line) {
@@ -837,11 +859,18 @@
     };
 
     es.onerror = function () {
-      if (conn) {
-        conn.setAttribute("data-state", "retry");
-        safeSetText(conn.querySelector(".conn-label") || conn, "reconnecting…");
-      }
+      if (es === logStream) logConnectionState("retry", "reconnecting…");
     };
+
+    es.addEventListener("reset", function () {
+      if (es !== logStream) return;
+      es.close();
+      logStream = null;
+      clearLogRows();
+      updateLogCounters();
+      logConnectionState("retry", "reloading…");
+      startLogViewer();
+    });
   }
 
   function setAutoScroll(on) {
@@ -1088,13 +1117,7 @@
   setInterval(poll, POLL_MS);
   setInterval(tick, 1000);
 
-  loadLines(FIRST_LINES, false)
-    .then(function (doc) {
-      openStream(doc.last_seq);
-    })
-    .catch(function () {
-      openStream(0);
-    });
+  startLogViewer();
 
   // Global namespace export for inter-module coordination (settings.js uses the fade helpers)
   window.StydisApp = {

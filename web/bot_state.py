@@ -1,7 +1,7 @@
 """PATCH p08: the shared state between the bot (writes) and the dashboard (reads). Thread safe, no Flask, no bot import.
 
 The bot pushes facts here (`update`, `update_many`, `set_counts`, `append_log`); the Flask app only calls `get_state()` /
-`log_tail()`. Nothing ticks in here: the bot stores moments (epoch seconds) and the dashboard works out "remaining".
+`log_snapshot()`. Nothing ticks in here: the bot stores moments (epoch seconds) and the dashboard works out "remaining".
 
     bot_state.update("cowoncy", 35729778)
     bot_state.update_many(sleep_kind="sleep", sleep_until=time.time() + 600)
@@ -10,6 +10,7 @@ The bot pushes facts here (`update`, `update_many`, `set_counts`, `append_log`);
 import collections
 import threading
 import time
+from uuid import uuid4
 
 LOG_BUFFER_LINES = 1000
 
@@ -21,6 +22,7 @@ _cond = threading.Condition(_lock)
 _state = {}
 _log = collections.deque(maxlen=LOG_BUFFER_LINES)     # (seq, text) of the lines the log file got in this run
 _seq = 0
+_log_run = ""
 
 DEFAULTS = {
     "ready": False,
@@ -63,13 +65,14 @@ _idle = {"total": 0.0, "since": None}       # closed idle seconds; start of the 
 
 def reset():
     """Back to the start values (tests, and the first thing a run does)."""
-    global _seq
+    global _seq, _log_run
     with _lock:
         _state.clear()
         for k, v in DEFAULTS.items():
             _state[k] = list(v) if isinstance(v, list) else (dict(v) if isinstance(v, dict) else v)
         _log.clear()
         _seq = 0
+        _log_run = uuid4().hex
         _idle["total"], _idle["since"] = 0.0, None
         _cond.notify_all()
 
@@ -178,22 +181,19 @@ def append_log(text):
         return _seq
 
 
-def log_seq():
+def log_snapshot(n=0):
+    """Read the run, cursor, buffer size and tail under the same lock."""
     with _lock:
-        return _seq
+        tail = [text for _, text in list(_log)[-n:]] if n > 0 else []
+        return _log_run, _seq, len(_log), tail
 
 
-def log_tail(n=100):
-    with _lock:
-        items = list(_log)
-    return [t for _s, t in items[-max(0, int(n)):]] if n else []
-
-
-def wait_for_log(seq, timeout=15.0):
-    """Block until a line newer than `seq` exists (or the timeout). Returns the new lines (maybe empty)."""
+def wait_for_log(run, seq, timeout=15.0):
+    """Return new lines, an empty list on timeout, or None if the run changed."""
     with _cond:
-        if _seq <= seq:
-            _cond.wait(timeout)
+        _cond.wait_for(lambda: _log_run != run or _seq > seq, timeout)
+        if _log_run != run:
+            return None
         return [(s, t) for s, t in _log if s > seq]
 
 
