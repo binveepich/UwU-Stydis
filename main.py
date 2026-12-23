@@ -207,8 +207,7 @@ def launch_dashboard(cfg):
     for level, text in password_notice(cfg):          # p17: one start-up line per dashboard.password state
         getattr(log, level)(text)
     try:
-        dashboard = start_dashboard(port=cfg.dashboard_port, shown_ip=(getattr(cfg, "dashboard_ip", "") or None),
-                                    settings=SettingsEditor(cfg))      # p13: the settings page edits this config
+        dashboard = start_dashboard(port=cfg.dashboard_port, settings=SettingsEditor(cfg))
     except OSError as exc:
         ui_system.warn("dashboard: port %d is not available (%s) - change dashboard.port in settings.json; the bot runs without it"
                        % (cfg.dashboard_port, exc))
@@ -217,12 +216,7 @@ def launch_dashboard(cfg):
         log.exception("dashboard failed to start")
         ui_system.warn("dashboard: could not start (see the log file); the bot runs without it")
         return None
-    ip = bot_state.get_state().get("dashboard_ip") or "0.0.0.0"       # p10: the detected address (or dashboard.ip)
-    if ip != "0.0.0.0":
-        ui_system.info("dashboard: http://%s:%d" % (ip, cfg.dashboard_port))
-    else:
-        ui_system.warn("dashboard: LAN IP not found - set dashboard.ip in settings.json (e.g. \"192.168.1.100\")")
-    ui_system.info("dashboard: http://0.0.0.0:%d (all interfaces)" % cfg.dashboard_port)
+    ui_system.info("dashboard: %s" % dashboard.url)
     return dashboard
 
 
@@ -327,7 +321,7 @@ def main(argv=None):
     log.info("log file: %s", os.path.basename(current_log_file() or "(none)"))      # p08: one file per run
 
     try:
-        os.chdir(BASE_DIR)  # settings.json, logs/ and captcha model paths are relative to the project
+        os.chdir(BASE_DIR)  # settings.json and logs/ are relative to the project
         config = Config()
     except ConfigError as exc:
         log.error("%s", exc)

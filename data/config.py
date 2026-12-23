@@ -63,10 +63,10 @@ NEW_KEY_DEFAULTS = {
         "events": {"captcha": True, "lootbox": True, "crate": True, "boss": True, "rare_gem": True,
                    "low_cowoncy": True, "error": True, "start_stop": True},
     },
-    "dashboard": {                              # web dashboard on the local network (no login: LAN only)
+    "dashboard": {                              # web dashboard on the local machine
         "enabled": True,
         "port": 7270,
-        "ip": "",                               # p10: address shown in the dashboard; "" = detect it (the server listens everywhere)
+        "ip": "",                               # legacy display address retained for older settings files
     },
     "log": {                                    # one log file per run: logs/bot_YYYY-MM-DD_HHMMSS.log
         "max_files": 20,                        # keep this many run logs, delete the oldest; 0 = keep all
@@ -225,10 +225,10 @@ CONFIG_SCHEMA = [
            "Chance to join each boss (0 = never, 100 = always)", False, min=0, max=100),
     ]},
     {"section": "Dashboard", "keys": [
-        _k("dashboard.enabled", "Dashboard", "bool", True, "Web dashboard on the local network (no login)", False),
+        _k("dashboard.enabled", "Dashboard", "bool", True, "Web dashboard on the local machine", False),
         _k("dashboard.port", "Dashboard port", "int", 7270, "TCP port of the dashboard", False, min=1, max=65535),
         _k("dashboard.ip", "Dashboard address", "string", "",
-           "IPv4 shown in the dashboard; empty = detect it", False, max_length=15, validator="ipv4_or_empty"),
+           "Legacy display address; the launcher uses localhost", False, max_length=15, validator="ipv4_or_empty"),
     ]},
     {"section": "Log", "keys": [
         _k("log.max_files", "Run log files kept", "int", 20,
@@ -589,8 +589,7 @@ class Config:
         return enabled, int(port), int(max_files)
 
     def _dashboard_ip_setting(self):
-        """dashboard.ip (p10): "" = detect the address automatically; otherwise the IPv4 address the dashboard shows (the
-        server listens on every interface either way). A wrong value gives "" with one warning."""
+        """Read and validate the legacy dashboard display address."""
         dash = self.get('dashboard', {})
         value = dash.get('ip', '') if isinstance(dash, dict) else ''
         if value is None:

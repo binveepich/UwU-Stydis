@@ -132,16 +132,16 @@ Prompt 06 chỉ đổi cách hiển thị, **không thêm key nào** vào `setti
 
 ## 12. Dashboard web và file log theo từng lần chạy (`dashboard`, `log`)
 
-Prompt 08 thêm hai khối key: `dashboard` (trang web xem trạng thái bot trong mạng LAN) và `log` (giữ bao nhiêu file log cũ). Cả hai khối được bot tự thêm vào `settings.json` nếu còn thiếu.
+Khối `dashboard` cấu hình dashboard cục bộ. Khối `log` cấu hình số tệp log cũ được giữ.
 
-Prompt 10 thêm key `dashboard.ip` (địa chỉ hiển thị), nút làm mới trang, và thời gian hoạt động / rảnh (xem mục Dashboard bên dưới).
+Key `dashboard.ip` được giữ để đọc cấu hình cũ. Ứng dụng hiện dùng địa chỉ loopback.
 
 | Key | Ý nghĩa | Kiểu | Mặc định | Giá trị cho phép | Ví dụ | Code đọc | Trạng thái |
 |---|---|---|---|---|---|---|---|
 | `dashboard` | Khối chứa ba key bên dưới. | đối tượng | `{"enabled": true, "port": 7270, "ip": ""}` | | | `data/config.py:319`, `data/config.py:343` | đang dùng |
-| `dashboard.enabled` | `true`: bot mở trang web dashboard (một luồng nền, không chặn bot). `false`: không mở gì cả. Thiếu Flask hoặc cổng bị chiếm thì chỉ có cảnh báo, bot vẫn chạy bình thường. **Không có đăng nhập**: ai trong cùng mạng LAN mở được trang này nên chỉ dùng ở mạng tin cậy. | boolean | `true` | `true` / `false` | `true` | `data/config.py:343`, `main.py:154` | đang dùng |
-| `dashboard.port` | Cổng TCP của dashboard. Bot lắng nghe ở `0.0.0.0:<port>` nên điện thoại/PC khác trong LAN vào được bằng `http://<IP máy chạy bot>:<port>`. | số nguyên | `7270` | `1` đến `65535` | `7270` | `data/config.py:343`, `main.py:164` | đang dùng |
-| `dashboard.ip` | Địa chỉ **hiển thị** trong dashboard và trong dòng log khi khởi động (p10). `""` = bot tự tìm IP LAN của máy: UDP tới mạng, rồi `ip route` (Linux) hoặc PowerShell (Windows), rồi tên máy; không tìm được thì có cảnh báo `LAN IP not found`. Ghi IP cụ thể để ghi đè (máy chủ sau NAT, Docker, VPN). Server vẫn lắng nghe ở `0.0.0.0`, nên key này chỉ đổi chữ hiển thị, không đổi cách nghe. Giá trị không phải IPv4 (chữ, `0.0.0.0`) → cảnh báo và dùng tự động. | chuỗi | `""` | `""` hoặc IPv4 như `"192.168.1.100"` | `"192.168.1.100"` | `data/config.py:366` (`_dashboard_ip_setting`), `web/server.py:145` (`detect_lan_ip_details`), `main.py:164` | đang dùng |
+| `dashboard.enabled` | Bật dashboard chỉ trên máy đang chạy ứng dụng. | boolean | `true` | `true` / `false` | `true` | `main.py` | đang dùng |
+| `dashboard.port` | Cổng TCP trên `127.0.0.1`. | số nguyên | `7270` | `1` đến `65535` | `7270` | `web/server.py` | đang dùng |
+| `dashboard.ip` | Nhãn địa chỉ ở bản cũ. Launcher hiện mở dashboard trên `127.0.0.1`. | chuỗi | `""` | IPv4 hoặc rỗng | `""` | `data/config.py` | tương thích |
 | `dashboard.password` | Mật khẩu của dashboard (p17, tùy chọn). **Trống hoặc không có key** = không đặt mật khẩu: dashboard chạy như trước. Khi đã đặt: mọi yêu cầu **thay đổi** cài đặt (`POST /api/settings`, nút Save và Reset Section trên trang cài đặt) phải gửi header `X-Dashboard-Password` đúng mật khẩu; thiếu hoặc sai thì bot trả 401, trang hiện ô nhập mật khẩu và giữ nguyên các thay đổi chưa lưu. Các trang và API chỉ đọc (`GET`) vẫn mở cho mọi máy trong LAN. Key này không có mặc định trong `NEW_KEY_DEFAULTS`, nên bot không tự thêm vào file. Không sửa được từ dashboard (mục 23); đổi bằng cách sửa `settings.json` rồi khởi động lại bot. Mật khẩu không bao giờ được ghi vào log (được che như token). | chuỗi | `""` (trống = tắt) | chuỗi bất kỳ; nên dài ít nhất 8 ký tự (ngắn hơn thì có cảnh báo khi khởi động) | `"<MAT_KHAU_CUA_BAN>"` | `web/server.py:57` (`_configured_password`), `web/server.py:61` (`_check_password`), `web/server.py:334` (chặn `POST`), `main.py:207` (cảnh báo khi khởi động), `core/log.py:71` (che trong log), `data/config.py:131` (không sửa được từ dashboard) | đang dùng |
 | `log` | Khối chứa key bên dưới. | đối tượng | `{"max_files": 20}` | | | `data/config.py:353` | đang dùng |
 | `log.max_files` | Số file log của các lần chạy được giữ lại trong `logs/`. Khi khởi động, nếu nhiều hơn số này thì xóa file CŨ NHẤT (so theo thời gian ghi trong TÊN file, không theo ngày sửa file). File của lần chạy hiện tại không bao giờ bị xóa. `0` = giữ tất cả, không xóa gì. | số nguyên | `20` | `>= 0` | `20` | `data/config.py:353`, `main.py:289`, `core/log.py:157` | đang dùng |
@@ -161,9 +161,9 @@ Ví dụ trong `settings.json`:
 - Khi đã đặt, chỉ các lần **lưu hoặc khôi phục** cài đặt cần mật khẩu. Trang cài đặt tự hỏi mật khẩu khi bị từ chối (401), rồi nhớ mật khẩu cho đến khi đóng trình duyệt. Mật khẩu không được hỏi bằng hộp thoại của trình duyệt.
 - **Giới hạn, đọc trước khi đặt**:
   - Mật khẩu lưu dạng chữ thường trong `settings.json`, cùng file với `token`: ai đọc được file thì đọc được mật khẩu.
-  - Dashboard chạy HTTP, không mã hóa: mật khẩu đi trên mạng LAN dạng rõ. Nó chặn truy cập vô tình và thiết bị khác, nhưng không chống được người có thể nghe gói tin trên mạng.
+  - Dashboard dùng HTTP cục bộ trên loopback.
   - Không có giới hạn số lần nhập sai. Nên dùng mật khẩu dài.
-  - Trang chỉ đọc (trạng thái, log) vẫn mở cho cả LAN; mật khẩu không che chúng.
+  - Mật khẩu này bảo vệ thao tác ghi cấu hình. Trạng thái và log đọc được từ máy đang chạy ứng dụng.
 - Khi khởi động bot in: `sys dashboard: no password set, ...` (cảnh báo) nếu chưa đặt; `sys dashboard: settings changes require password` nếu đã đặt; và một cảnh báo nữa nếu mật khẩu ngắn hơn 8 ký tự. Mật khẩu không xuất hiện trong dòng nào.
 - Mật khẩu ngắn (dưới 6 ký tự) vẫn bị che trong log. Nếu rất ngắn, ví dụ 1 ký tự, mọi chỗ có ký tự đó trong log sẽ thành `<redacted>`.
 - Đổi mật khẩu: sửa `settings.json` rồi khởi động lại bot. Mật khẩu mới chỉ được che trong log sau khi khởi động lại.
@@ -171,10 +171,10 @@ Ví dụ trong `settings.json`:
 ### Dashboard
 
 - Cần gói `flask` (đã có trong `requirements.txt`: `python -m pip install -r requirements.txt`). Trang chạy hoàn toàn offline, không tải gì từ internet.
-- Khi khởi động bot in địa chỉ tìm được (hoặc `dashboard.ip`), ví dụ `dashboard: http://192.168.1.100:7270`, rồi dòng `dashboard: http://0.0.0.0:7270 (all interfaces)`. Mở địa chỉ LAN trên điện thoại/PC cùng mạng. Không tìm được IP thì có cảnh báo `LAN IP not found`: đặt `dashboard.ip` trong `settings.json` (IP của máy chủ). Trang web cũng hiện địa chỉ này ở panel Session (dòng Dashboard).
+- Mở URL được in lúc khởi động, ví dụ `http://127.0.0.1:7270`, trên cùng máy.
 - Nút **↻** trên thanh đầu tải lại trang (như F5). Bên cạnh là `Updated HH:MM:SS`, giờ của lần lấy dữ liệu thành công gần nhất.
 - Thời gian (thẻ **Time** và dòng `Active` trên thanh đầu): **Uptime** là thời gian từ khi bot chạy. **Idle** (rảnh) là thời gian bot không farm: đang khởi động (`starting`), ngủ ngắn (`sleeping`), ngủ sâu (`deep_sleep`), tạm dừng (`paused`) hoặc đang giải captcha (`captcha`). **Active** = Uptime − Idle. Tỷ lệ Idle dưới 30 % màu xanh, 30–60 % màu vàng, trên 60 % màu đỏ. Thời gian được đếm theo lúc trạng thái đổi; bot dừng thì ngừng đếm.
-- Cửa sổ firewall của Windows có thể hỏi lần đầu: cho phép Python ở mạng riêng (Private) nếu muốn vào từ máy khác.
+
 - Trang hiển thị: trạng thái (Farming / Sleeping / Deep sleep / Paused / Captcha / Stopped), thời gian chạy, số hunt / battle / pray, số dư cowoncy kèm Δ so với lúc bắt đầu (chỉ có sau khi `owo cash` chạy, mục 21), số lần vào boss, số cảnh báo/lỗi, số lần hết thời gian chờ trả lời (timeout), gem đang chạy, giờ ngủ còn lại, đếm ngược autoStop, trạng thái captcha và log trực tiếp. Chỉ hiện những gì bot đã đếm sẵn. Footer hiện `discum 1.4.1-stydis` (bản discum đã vá, xem mục 20).
 - API (JSON, chỉ đọc): `GET /api/status` (trang tự gọi mỗi 3 giây), `GET /api/logs?lines=200` (N dòng cuối của file log lần chạy này, mặc định 100, tối đa 5000), `GET /api/logs/stream` (Server-Sent Events: mỗi dòng log mới).
 - **Bảo mật**: tài khoản luôn hiện là `██████...████`, không bao giờ có ký tự nào của token; dòng log trên dashboard đi qua cùng bộ lọc che bí mật như file log (token, API key, link webhook thành `<redacted>`).
@@ -370,7 +370,7 @@ Mở dashboard (`http://<IP máy chạy bot>:7270`) rồi bấm nút bánh răng
 
 **Không sửa được từ dashboard**, chỉ trong `settings.json`: `token`, `channel`, mọi key `captcha.*`, `webhook.url` (cùng `webhook.link`), `dashboard.password` (p17, mục 12). Đó là bí mật hoặc id quan trọng: POST các key này bị từ chối với 400 và không ghi gì. `GET /api/settings` không bao giờ trả chúng.
 
-**Bảo mật**: mặc định dashboard không có đăng nhập (xem mục 12). Ai trong cùng mạng LAN mở được dashboard thì đổi được cài đặt qua trang này, trừ khi bạn đặt `dashboard.password` (khi đó mọi lần lưu cần mật khẩu). Nếu không muốn vậy, đặt `dashboard.enabled` = `false` (tắt cả dashboard) hoặc chỉ dùng trong mạng tin cậy.
+**Bảo mật.** Dashboard chỉ lắng nghe trên `127.0.0.1`. Đặt `dashboard.password` nếu muốn yêu cầu mật khẩu khi ghi cấu hình trên máy này.
 
 **Danh sách đầy đủ** (`CONFIG_SCHEMA` trong `data/config.py`): General (6), Sleep (3), Deep Sleep (4), Gems (4), Weapons (2), Pray (1), Sell (2), Chat Experience (4), Boss (2), Dashboard (3), Log (1), CLI (2), Webhook (8). Giới hạn số và danh sách chọn nằm trong cùng schema; trang và API dùng chung một bộ kiểm tra.
 

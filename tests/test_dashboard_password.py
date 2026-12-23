@@ -6,6 +6,7 @@ so these tests write nothing but their own temp files.
 import json
 import re
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -142,8 +143,28 @@ class _Cfg:
 
 def test_notice_without_password_warns_and_names_no_secret():
     notes = web_server.password_notice(_Cfg(""))
-    assert notes == [("warning", "sys dashboard: no password set, anyone on the LAN can change settings "
-                                 "(set dashboard.password)")]
+    assert notes == [("warning", "sys dashboard: no password set "
+                                 "(set dashboard.password to protect settings changes)")]
+
+
+def test_runtime_dashboard_defaults_to_loopback(monkeypatch):
+    server = Mock()
+    make_server = Mock(return_value=server)
+    update = Mock()
+    monkeypatch.setattr(web_server, "_make_server", make_server)
+    monkeypatch.setattr(web_server.bot_state, "update_many", update)
+    dashboard = web_server.start_dashboard(shown_ip="192.0.2.1")
+    try:
+        host, port, app = make_server.call_args.args
+        assert host == "127.0.0.1"
+        assert dashboard.url == f"http://127.0.0.1:{port}"
+        update.assert_called_once_with(dashboard_port=port, dashboard_ip=host)
+        client = app.test_client()
+        assert client.get("/api/status", headers={"Host": "localhost"}).status_code == 200
+        assert client.get("/api/status", headers={"Host": "preview.invalid"}).status_code == 400
+    finally:
+        dashboard.shutdown()
+        dashboard.thread.join(timeout=1)
 
 
 def test_notice_short_password_is_announced_and_warned_without_the_value():

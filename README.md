@@ -21,6 +21,8 @@ Dashboard preview mở ở [127.0.0.1:7270](http://127.0.0.1:7270). Nếu cổng
 
 `main.py` là điểm vào của ứng dụng và đọc `settings.json` tại gốc repo. [Tệp mẫu](settings.json.example) để trống thông tin tài khoản và URL webhook. [Hướng dẫn cài đặt](SETTINGS_GUIDE.md) mô tả từng nhóm khóa và thời điểm thay đổi có hiệu lực.
 
+Dashboard của ứng dụng cũng mặc định lắng nghe trên `127.0.0.1`.
+
 Khi nhận cảnh báo xác minh, ứng dụng tạm dừng gửi lệnh và thông báo cho người vận hành. Cấu hình cá nhân, log và trạng thái được lưu cục bộ.
 
 Luồng selfbot của mã gốc sử dụng tài khoản người dùng. Discord cấm cách tự động hóa này bên ngoài API bot/OAuth2. Preview là cách chạy thử giao diện và kiểm tra mã bằng dữ liệu giả. [Chính sách selfbot của Discord](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots)
