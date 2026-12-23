@@ -8,7 +8,8 @@ comes from `web.bot_state` (pushed by the bot) and from the run's log file.
     GET /api/logs/stream   Server-Sent Events: every new log line as it is written
 
 Nothing here can show the token: the account is the fixed text MASKED_ACCOUNT, the only free text (log lines, info rows)
-goes through core.log.redact() once more on its way out. No login by default: the dashboard is meant for the local network only. With dashboard.password set (p17), changing settings needs that password; the read-only pages stay open.
+goes through core.log.redact() once more on its way out. The application launches this dashboard on loopback.
+With dashboard.password set, changing settings requires that password.
 """
 import collections
 import hmac
@@ -72,7 +73,7 @@ def password_notice(cfg):
     """The start-up line(s) about the password as (level, text) pairs. The password itself is never part of the text."""
     expected = _configured_password(cfg)
     if not expected:
-        return [("warning", "sys dashboard: no password set, anyone on the LAN can change settings (set dashboard.password)")]
+        return [("warning", "sys dashboard: no password set (set dashboard.password to protect settings changes)")]
     notes = [("info", "sys dashboard: settings changes require password")]
     if len(expected) < MIN_PASSWORD_LENGTH:
         notes.append(("warning", "sys dashboard: dashboard.password is shorter than %d characters" % MIN_PASSWORD_LENGTH))
@@ -475,14 +476,16 @@ def _make_server(host, port, app):
         raise OSError("port %d is in use by another program" % port) from None
 
 
-def start_dashboard(port=DEFAULT_PORT, host="0.0.0.0", shown_ip=None, settings=None):
-    """Serve the dashboard from a daemon thread (debug off, no reloader). Raises OSError when the port is taken.
-    p10: the address the page and the start-up log show is `shown_ip` (dashboard.ip) or else the detected LAN address.
-    The server itself always listens on `host` (0.0.0.0: every interface)."""
+def start_dashboard(port=DEFAULT_PORT, host="127.0.0.1", shown_ip=None, settings=None):
+    """Serve the dashboard in a daemon thread, using loopback by default."""
     logging.getLogger("werkzeug").setLevel(logging.ERROR)     # no access log line per request (and no stray stderr handler)
     app = create_app(settings)            # p13: the settings editor, if the bot gives one
+    if host in ("127.0.0.1", "localhost"):
+        app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost"]
+        ip = host
+    else:
+        ip = shown_ip or _detect_lan_ip()
     server = _make_server(host, int(port), app)
-    ip = shown_ip or _detect_lan_ip()
     bot_state.update_many(dashboard_port=int(port), dashboard_ip=ip)
     thread = threading.Thread(target=server.serve_forever, name="dashboard", daemon=True)
     thread.start()

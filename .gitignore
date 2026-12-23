@@ -22,3 +22,9 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+settings.json.*
+!settings.json.example
+tokens.txt
+channels.txt
+data/states/
+tests/.work/
