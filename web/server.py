@@ -351,39 +351,47 @@ def create_app(settings=None):
     @app.get("/api/logs")
     def api_logs():
         n = _lines_param()
-        seq = bot_state.log_seq()            # read BEFORE the file: a line may then appear twice (page de-duplicates), never get lost
+        run, seq, total, lines = bot_state.log_snapshot(n)
         path = bot_state.get_state().get("log_file")
-        lines, total, name = None, 0, None
-        if path:
-            name = os.path.basename(path)
+        name = os.path.basename(path) if path else None
+        file_history = False
+        if path:                            # a line written after the snapshot can also appear in the stream
             try:
                 lines, total = read_log_tail(path, n)
             except OSError:
-                lines = None
-        if lines is None:                    # no file (read-only folder ...): the in-memory copy of the same lines
-            lines = bot_state.log_tail(n)
-            total = len(lines)
-        return jsonify({"log_file": name, "lines": [_redact(x) for x in lines], "total_lines": total, "last_seq": seq})
+                pass
+            else:
+                file_history = True
+        return jsonify({"log_file": name, "lines": [_redact(x) for x in lines], "total_lines": total,
+                        "last_seq": seq, "cursor": f"{run}:{seq}", "file_history": file_history})
 
     @app.get("/api/logs/stream")
     def api_logs_stream():
         # a reconnecting EventSource repeats the URL it first used, so its Last-Event-ID header wins over ?after=
-        raw = request.headers.get("Last-Event-ID") or request.args.get("after")
+        raw = request.headers.get("Last-Event-ID") or request.args.get("after", "")
+        run, seq, _, _ = bot_state.log_snapshot()
+        previous_run, separator, number = raw.rpartition(":")
         try:
-            last = int(raw) if raw is not None else bot_state.log_seq()
+            last = max(0, int(number))
         except ValueError:
-            last = bot_state.log_seq()
+            last = seq
 
         def generate(last):
             yield "retry: 3000\n\n"
+            if (separator and previous_run != run) or last > seq:
+                yield "event: reset\ndata: {}\n\n"
+                return
             while True:
-                items = bot_state.wait_for_log(last, SSE_KEEPALIVE_SECONDS)
+                items = bot_state.wait_for_log(run, last, SSE_KEEPALIVE_SECONDS)
+                if items is None:
+                    yield "event: reset\ndata: {}\n\n"
+                    return
                 if not items:
                     yield ": keepalive\n\n"
                     continue
-                for seq, text in items:
-                    last = seq
-                    yield "id: %d\ndata: %s\n\n" % (seq, json.dumps({"line": _redact(text)}, ensure_ascii=False))
+                for event_seq, text in items:
+                    last = event_seq
+                    yield f"id: {run}:{event_seq}\ndata: " + json.dumps({"line": _redact(text)}, ensure_ascii=False) + "\n\n"
 
         return Response(generate(last), mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

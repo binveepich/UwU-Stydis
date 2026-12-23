@@ -44,14 +44,16 @@ class PreviewTest(unittest.TestCase):
         logs = self.client.get("/api/logs?lines=3")
         self.assertEqual(logs.status_code, 200)
         self.assertEqual(len(logs.json["lines"]), 3)
+        self.assertGreater(logs.json["total_lines"], 3)
         self.assertGreaterEqual(logs.json["last_seq"], 3)
         self.assertIsNone(logs.json["log_file"])
 
     def test_log_stream_sends_new_line_after_cursor(self):
-        cursor = self.client.get("/api/logs").json["last_seq"]
+        history = self.client.get("/api/logs").json
+        run, _, seq = history["cursor"].partition(":")
         emit("INFO", "preview", "sample stream update")
 
-        with self.client.get(f"/api/logs/stream?after={cursor}", buffered=False) as response:
+        with self.client.get("/api/logs/stream", query_string={"after": history["cursor"]}, buffered=False) as response:
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.mimetype, "text/event-stream")
             chunks = iter(response.response)
@@ -59,8 +61,50 @@ class PreviewTest(unittest.TestCase):
             frame = next(chunks)
             self.assertTrue(frame.endswith(b"\n\n"))
             event_id, event_data = frame.removesuffix(b"\n\n").splitlines()
-            self.assertEqual(event_id, f"id: {cursor + 1}".encode())
+            self.assertEqual(event_id, f"id: {run}:{int(seq) + 1}".encode())
             self.assertIn("sample stream update", json.loads(event_data.removeprefix(b"data: "))["line"])
+
+    def test_reconnect_in_same_run_uses_header_and_preserves_repeated_lines(self):
+        history = self.client.get("/api/logs").json
+        run, _, seq = history["cursor"].partition(":")
+        bot_state.append_log("already received")
+        first = bot_state.append_log("repeated line")
+        second = bot_state.append_log("repeated line")
+        with self.client.get(
+            "/api/logs/stream",
+            query_string={"after": history["cursor"]},
+            headers={"Last-Event-ID": f"{run}:{int(seq) + 1}"},
+            buffered=False,
+        ) as response:
+            chunks = iter(response.response)
+            next(chunks)
+            for event_seq in (first, second):
+                event = next(chunks)
+                self.assertIn(f"id: {run}:{event_seq}\n".encode(), event)
+                self.assertIn(b'"line": "repeated line"', event)
+
+    def test_reconnect_resets_old_cursor_even_if_sequence_is_reused(self):
+        old = self.client.get("/api/logs").json
+        populate_fake_data(7270)
+        seed_log_history()
+        new = self.client.get("/api/logs").json
+        self.assertEqual(old["last_seq"], new["last_seq"])
+        self.assertNotEqual(old["cursor"], new["cursor"])
+        with self.client.get(
+            "/api/logs/stream", headers={"Last-Event-ID": old["cursor"]}, buffered=False,
+        ) as response:
+            chunks = iter(response.response)
+            next(chunks)
+            self.assertEqual(next(chunks), b"event: reset\ndata: {}\n\n")
+            self.assertIsNone(next(chunks, None))
+
+    def test_open_stream_reports_reset_without_reconnecting(self):
+        cursor = self.client.get("/api/logs").json["cursor"]
+        with self.client.get("/api/logs/stream", query_string={"after": cursor}, buffered=False) as response:
+            chunks = iter(response.response)
+            next(chunks)
+            bot_state.reset()
+            self.assertEqual(next(chunks), b"event: reset\ndata: {}\n\n")
 
     def test_valid_settings_survive_reload_only_for_current_preview(self):
         key = "reply_timeout_seconds"
