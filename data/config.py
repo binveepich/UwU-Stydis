@@ -708,17 +708,10 @@ class Config:
             "daily": "YES",
             "sell": copy.deepcopy(NEW_KEY_DEFAULTS["sell"]),
             "webhook": {"url": ""},
-            "captcha": {
-                "enabled": False,
-                "api_key": "",
-                "service": "yescaptcha",
-                "enable_image": True,
-                "model_path": "best.onnx"
-            },
         }
         for key, value in NEW_KEY_DEFAULTS.items():
             if isinstance(value, dict) and isinstance(default.get(key), dict):
-                default[key].update(copy.deepcopy(value))      # captcha: keeps captcha.enabled / api_key ...
+                default[key].update(copy.deepcopy(value))
             else:
                 default[key] = copy.deepcopy(value)
         self.data = default
@@ -736,21 +729,6 @@ class Config:
             else:
                 return default
         return value if value is not None else default
-
-    def get_captcha_config(self):
-        captcha = self.get('captcha', {})
-        defaults = {
-            'enabled': False,
-            'api_key': '',
-            'service': 'yescaptcha',
-            'enable_image': True,
-            'model_path': 'best.onnx'
-        }
-        result = defaults.copy()
-        for key, value in captcha.items():
-            if value is not None:
-                result[key] = value
-        return result
 
     def on_reload(self, fn):
         """p13: fn(config) runs after every reload (the dashboard saved a setting). Used by main.py and the scheduler."""

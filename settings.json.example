@@ -1,0 +1,95 @@
+{
+    "token": "",
+    "channel": "",
+    "webhook": {
+        "url": "",
+        "events": {
+            "captcha": true,
+            "lootbox": true,
+            "crate": true,
+            "boss": true,
+            "rare_gem": true,
+            "low_cowoncy": true,
+            "error": true,
+            "start_stop": true
+        }
+    },
+    "daily": "YES",
+    "sell": {
+        "enable": "NO",
+        "types": "all"
+    },
+    "log_level": "INFO",
+    "auto_stop_minutes": 0,
+    "cli": {
+        "verbose": false,
+        "color": true
+    },
+    "use_short_commands": true,
+    "boss": true,
+    "boss_join_chance_percent": 100,
+    "deep_sleep": {
+        "enabled": true,
+        "work_minutes": [
+            60,
+            180
+        ],
+        "sleep_minutes": [
+            50,
+            120
+        ],
+        "max_cycles": 0
+    },
+    "command_prefix": "o",
+    "dashboard": {
+        "enabled": true,
+        "port": 7270,
+        "ip": "",
+        "password": ""
+    },
+    "log": {
+        "max_files": 20
+    },
+    "gems": {
+        "enabled": "YES",
+        "special_enabled": true,
+        "kinds": [
+            "hunt",
+            "empower",
+            "lucky",
+            "special"
+        ],
+        "tier_order": "highest"
+    },
+    "weapons": {
+        "enabled": "NO"
+    },
+    "pray": {
+        "enabled": "YES"
+    },
+    "sleep": {
+        "enabled": "YES",
+        "active_seconds": [
+            420,
+            1140
+        ],
+        "break_seconds": [
+            222,
+            999
+        ]
+    },
+    "chat_exp": {
+        "enabled": "YES",
+        "types": [
+            "owo",
+            "uwu",
+            "quote"
+        ],
+        "interval_seconds": [
+            30,
+            90
+        ],
+        "quote_source": "auto"
+    },
+    "reply_timeout_seconds": 10
+}
