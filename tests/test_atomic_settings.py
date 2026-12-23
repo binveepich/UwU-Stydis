@@ -111,3 +111,14 @@ def test_w4_vietnamese_text_round_trips_through_dashboard_write(settings_path):
     assert "tất cả" in raw                                           # written as UTF-8, not \u escapes
     assert json.loads(raw)["sell"]["types"] == "tất cả"
     assert not os.path.exists(settings_path + ".tmp")
+
+
+def test_cooldown_editor_rejects_below_floor_but_accepts_larger_seconds(settings_path):
+    cfg = Config(settings_path)
+    editor = SettingsEditor(cfg)
+    ok, errors, _, _ = editor.apply({"cooldowns.hunt_seconds": 14.99, "cooldowns.pray_curse_seconds": 299})
+    assert not ok and len(errors) == 2
+    assert cfg.command_cooldowns == {"hunt": 15, "battle": 15, "pray_curse": 300}
+    ok, errors, _, _ = editor.apply({"cooldowns.hunt_seconds": 25.5, "cooldowns.battle_seconds": 1800})
+    assert ok and not errors
+    assert cfg.command_cooldowns == {"hunt": 25.5, "battle": 1800, "pray_curse": 300}

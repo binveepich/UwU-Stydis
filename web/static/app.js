@@ -334,7 +334,7 @@
     // 3. KPI cards
     setTextFx("stat-hunts", fmtNumber(st.hunts));
     setTextFx("stat-battles", fmtNumber(st.battles));
-    setTextFx("stat-prays", fmtNumber(st.prays));
+    setTextFx("stat-prays", fmtNumber(st.prays + (st.curses || 0)));
 
     // Cowoncy: balance, delta (green / red) and the balance at the start of the run
     setTextFx("stat-cowoncy", fmtNumber(st.cowoncy));
@@ -517,7 +517,7 @@
     var rateOk = activeSec >= 60;
     safeSetText("rate-hunts", rateOk ? fmtRate(st.hunts, hours) : "—");
     safeSetText("rate-battles", rateOk ? fmtRate(st.battles, hours) : "—");
-    safeSetText("rate-prays", rateOk ? fmtRate(st.prays, hours) : "—");
+    safeSetText("rate-prays", rateOk ? fmtRate(st.prays + (st.curses || 0), hours) : "—");
     safeSetText("rate-cowoncy", rateOk ? fmtRate(st.cowoncy_delta, hours, true) : "—");
 
     // Sleep / deep sleep countdown (in the hero) - hidden while a captcha takes the hero's place

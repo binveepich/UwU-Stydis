@@ -277,6 +277,7 @@ def build_status(now=None):
             "hunts": int(counts.get("hunt", 0)),
             "battles": int(counts.get("battle", 0)),
             "prays": int(counts.get("pray", 0)),
+            "curses": int(counts.get("curse", 0)),
             "cowoncy": s.get("cowoncy"),                                  # the balance (None until the first owo cash)
             "cowoncy_initial": s.get("cowoncy_initial"),                  # p11: first balance of the run
             "cowoncy_delta": s.get("cowoncy_delta"),                      # p11: current - initial

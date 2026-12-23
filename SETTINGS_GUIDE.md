@@ -45,7 +45,23 @@
 | Key | Ý nghĩa | Kiểu | Mặc định | Giá trị cho phép | Ví dụ | Code đọc | Trạng thái |
 |---|---|---|---|---|---|---|---|
 | `pray` | Khối `owo pray`. | đối tượng | `{"enabled": "YES"}` | | | `data/config.py:297` | đang dùng |
-| `pray.enabled` | Bật/tắt `owo pray` (mỗi 5-7 phút). Đổi tên từ `pm`. | chuỗi | `"YES"` | `"YES"` / `"NO"` | `"YES"` | `data/config.py:297`, `modules/pray.py:26`, `core/events.py:95` | đang dùng |
+| `pray.enabled` | Bật/tắt tác vụ Pray / Curse. Đổi tên từ `pm`. | chuỗi | `"YES"` | `"YES"` / `"NO"` | `"YES"` | `data/config.py:297`, `modules/pray.py:26`, `core/events.py:95` | đang dùng |
+
+Chọn `pray.action` là `"pray"` hoặc `"curse"`. Hai lệnh dùng chung bộ đếm cooldown, kể cả khi đổi lựa chọn trong lúc chạy.
+
+### Cooldown theo lệnh
+
+| Khóa | Tối thiểu và mặc định |
+| --- | ---: |
+| `cooldowns.hunt_seconds` | 15 giây |
+| `cooldowns.battle_seconds` | 15 giây |
+| `cooldowns.pray_curse_seconds` | 300 giây |
+
+Có thể đặt giá trị cao hơn, kể cả số thập phân. Lưu trong **Settings** hoặc sửa `settings.json` rồi khởi động lại. Dashboard từ chối giá trị dưới sàn. Nếu nhập trực tiếp giá trị không hợp lệ, ứng dụng dùng ngưỡng mặc định và ghi cảnh báo. Hunt và Battle có lịch độc lập. Cooldown bắt đầu khi bộ gửi gọi HTTP. Phản hồi của máy chủ, giới hạn gửi và trạng thái tạm dừng có thể kéo dài lần chờ.
+
+Stydis lưu lần gửi gần nhất của Hunt, Battle và nhóm Pray / Curse cùng thời gian chờ do máy chủ trả về trong `data/state.json`. Sau khi khởi động lại, thời gian đã trôi qua được trừ khỏi khoảng chờ. Nếu bạn vừa đổi cooldown, giá trị mới được tính từ lần gửi gần nhất. Pray / Curse dùng chung mốc này và chỉ chờ số giây còn lại. Khi tiến trình bị ngắt giữa một lần gửi và chưa rõ kết quả, lần khởi động kế tiếp tính một khoảng cooldown đầy đủ cho lệnh đó.
+
+Các khóa cooldown có hiệu lực sau khi khởi động lại.
 
 ## 5. Lịch ngủ (`sleep`)
 

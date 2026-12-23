@@ -1,15 +1,7 @@
+COMMAND_COOLDOWN_MINIMUMS = {"hunt": 15, "battle": 15, "pray_curse": 300}
+
+
 class BotConstants:
-    # Hunt/Battle
-    HUNT_INTERVAL_MIN = 20
-    HUNT_INTERVAL_MAX = 30
-    BATTLE_DELAY_MIN = 3
-    BATTLE_DELAY_MAX = 7
-    
-    # Pray
-    PRAY_INTERVAL_MIN = 360
-    PRAY_INTERVAL_MAX = 600
-    PRAY_REQUIRED_CYCLES = 2
-    
     # Exp
     EXP_INTERVAL_MIN = 17
     EXP_INTERVAL_MAX = 55

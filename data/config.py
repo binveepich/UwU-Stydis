@@ -1,12 +1,14 @@
 import copy
 import ipaddress
 import json
+import math
 import os
 import sys
 import threading
 
 from core.client_profile import rest_headers
 from core.log import get_logger
+from utils.constants import COMMAND_COOLDOWN_MINIMUMS
 
 log = get_logger("config")
 
@@ -19,6 +21,7 @@ NEW_KEY_DEFAULTS = {
     "log_level": "INFO",
     # p02
     "auto_stop_minutes": 0,            # 0 = never stop by itself
+    "cooldowns": {f"{kind}_seconds": seconds for kind, seconds in COMMAND_COOLDOWN_MINIMUMS.items()},            # 0 = never stop by itself
     "cli": {"verbose": False, "color": True},
     # p11: restored as a key (p03 had it, p09 hardcoded it)
     "reply_timeout_seconds": 10,       # seconds to wait for OwO's reply to one command (min 1), SETTINGS_GUIDE.md section 17
@@ -32,7 +35,7 @@ NEW_KEY_DEFAULTS = {
     "weapons": {
         "enabled": "YES",                       # "YES" / "NO": weapon crates (owo ws, owo buy)
     },
-    "pray": {"enabled": "YES"},                 # "YES" / "NO": `owo pray` every 5-7 minutes
+    "pray": {"enabled": "YES", "action": "pray"}, # choose Pray or Curse
     "sleep": {
         "enabled": "YES",                       # "YES" / "NO": an active window, then a sleep window, repeated
         "active_seconds": [420, 1140],          # random length of one active window: [min, max] seconds
@@ -154,6 +157,9 @@ CONFIG_SCHEMA = [
            "Prefix of every OwO command, space included (\"owo \" or \"o\")", True, max_length=12, validator="prefix"),
         _k("auto_stop_minutes", "Auto-stop (minutes)", "int", 0,
            "Stop by itself after N minutes (0 = never)", False, min=0, max=1440),
+        *(_k(f"cooldowns.{kind}_seconds", f"{kind.replace('_', ' / ').title()} cooldown (seconds)", "float", minimum,
+             "Minimum time between sends of this command. The server may require a longer wait.",
+             False, min=minimum) for kind, minimum in COMMAND_COOLDOWN_MINIMUMS.items()),
         _k("reply_timeout_seconds", "Reply timeout (seconds)", "int", 10,
            "Seconds to wait for OwO's reply to one command", True, min=3, max=30),
         _k("use_short_commands", "Short commands", "bool", True,
@@ -199,7 +205,9 @@ CONFIG_SCHEMA = [
            "Buy and open weapon crates (owo ws, owo buy)", False, options=["YES", "NO"]),
     ]},
     {"section": "Pray", "keys": [
-        _k("pray.enabled", "Pray", "select", "YES", "Send owo pray every 5-7 minutes", True, options=["YES", "NO"]),
+        _k("pray.enabled", "Pray / Curse", "select", "YES", "Run the selected action on its cooldown", True, options=["YES", "NO"]),
+        _k("pray.action", "Action", "select", "pray", "Choose one action. Both share the same cooldown.",
+           True, options=["pray", "curse"]),
     ]},
     {"section": "Sell", "keys": [
         _k("sell.enable", "Sell animals", "select", NEW_KEY_DEFAULTS["sell"]["enable"], "Send owo sell at random intervals", True,
@@ -262,6 +270,12 @@ def validate_value(key, value, meta):
     elif kind in ("int", "float"):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return "%s: expected a number" % key
+        if kind == "float":
+            try:
+                if not math.isfinite(value):
+                    return "%s: expected a finite number" % key
+            except OverflowError:
+                return "%s: expected a finite number" % key
         if kind == "int" and isinstance(value, float) and not value.is_integer():
             return "%s: expected a whole number" % key
         if "min" in meta and value < meta["min"]:
@@ -315,7 +329,7 @@ def _pair(value, default, name):
     """[min, max] of two non-negative numbers, else the default (with one warning)."""
     try:
         a, b = float(value[0]), float(value[1])
-        if len(value) == 2 and 0 <= a <= b:
+        if len(value) == 2 and 0 <= a <= b and math.isfinite(b):
             return (a, b)
     except Exception:
         pass
@@ -326,9 +340,9 @@ def _pair(value, default, name):
 def _number(value, default, name, minimum=0.0):
     try:
         v = float(value)
-        if v >= minimum:
+        if not isinstance(value, bool) and v >= minimum and math.isfinite(v):
             return v
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         pass
     log.warning("'%s' in settings.json must be a number >= %s; using %s", name, minimum, default)
     return float(default)
@@ -493,6 +507,10 @@ class Config:
 
         # p02: cli / auto stop (validated, never raise)
         self.auto_stop_minutes = _number(self.get('auto_stop_minutes'), 0, 'auto_stop_minutes')
+        self.command_cooldowns = {
+            kind: _number(self.get(f"cooldowns.{kind}_seconds"), minimum, f"cooldowns.{kind}_seconds", minimum)
+            for kind, minimum in COMMAND_COOLDOWN_MINIMUMS.items()
+        }
         cli_cfg = self.get('cli', {})
         if not isinstance(cli_cfg, dict):
             log.warning("'cli' in settings.json must be an object like {\"verbose\": false, \"color\": true}; using defaults")
@@ -519,6 +537,8 @@ class Config:
         self.weapons_enabled = self.get('weapons.enabled', NEW_KEY_DEFAULTS['weapons']['enabled'])
         self.weapons_min_shards = 40      # fixed: one crate always costs 40 weapon shards
         self.pray_enabled = self.get('pray.enabled', NEW_KEY_DEFAULTS['pray']['enabled'])
+        action = self.get("pray.action", "pray")
+        self.pray_action = action if action in ("pray", "curse") else "pray"
         self.sleep_enabled = self.get('sleep.enabled', NEW_KEY_DEFAULTS['sleep']['enabled'])
         # the active window and the sleep window of the schedule (scheduler.py)
         self.sleep_work_seconds = _pair(self.get('sleep.active_seconds'), NEW_KEY_DEFAULTS['sleep']['active_seconds'],
@@ -803,11 +823,14 @@ class SettingsEditor:
         self._write_lock = threading.Lock()
 
     def payload(self):
+        cooldown_values = {f"cooldowns.{kind}_seconds": seconds
+                           for kind, seconds in self.config.command_cooldowns.items()}
         sections = []
         for section in CONFIG_SCHEMA:
             keys = []
             for meta in section["keys"]:
-                value = self.config.get(meta["key"], None)
+                key = meta["key"]
+                value = cooldown_values[key] if key in cooldown_values else self.config.get(key)
                 item = dict(meta)
                 item["value"] = meta["default"] if value is None else value
                 keys.append(item)

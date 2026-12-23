@@ -21,6 +21,7 @@
     },
     "log_level": "INFO",
     "auto_stop_minutes": 0,
+    "cooldowns": {"hunt_seconds": 15, "battle_seconds": 15, "pray_curse_seconds": 300},
     "cli": {
         "verbose": false,
         "color": true
@@ -65,7 +66,8 @@
         "enabled": "NO"
     },
     "pray": {
-        "enabled": "YES"
+        "enabled": "YES",
+        "action": "pray"
     },
     "sleep": {
         "enabled": "YES",

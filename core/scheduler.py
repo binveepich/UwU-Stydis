@@ -80,7 +80,7 @@ class Task:
         self.run_fn = run_fn
         self.enabled_fn = enabled_fn or (lambda: True)
         self.interval_fn = interval_fn          # () -> seconds until the next run, or None = wait for set_next()
-        self.first_delay = first_delay          # (min, max) seconds after READY, number, or None = wait for set_next()
+        self.first_delay = first_delay          # seconds, range, callable returning seconds, or None
         self.prio = prio                        # sender priority, used to break ties
         self.ready_fn = ready_fn                # () -> bool; False: look again in 5 s
         self.next_run = INF
@@ -237,7 +237,9 @@ class Scheduler:
         with self._lock:
             for t in self._tasks.values():
                 fd = t.first_delay
-                if fd is None:
+                if callable(fd):
+                    t.next_run = now + float(fd())
+                elif fd is None:
                     t.next_run = INF
                 elif isinstance(fd, (int, float)):
                     t.next_run = self.ready_time + float(fd)

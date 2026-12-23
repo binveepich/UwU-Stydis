@@ -195,3 +195,23 @@ def test_empty_password_registers_nothing_for_redaction(tmp_path, monkeypatch):
     path.write_text(json.dumps({"token": "", "channel": "", "dashboard": {"password": ""}}), encoding="utf-8")
     log_module.register_secrets_from_config(Config(str(path)))
     assert "" not in log_module._secrets
+
+
+@pytest.mark.parametrize("invalid_value", ["5", "1e309"])
+def test_settings_api_returns_effective_cooldowns_as_strict_json(tmp_path, invalid_value):
+    path = tmp_path / "settings.json"
+    path.write_text('{"token": "", "channel": "", "cooldowns": {"hunt_seconds": ' + invalid_value
+                    + ', "battle_seconds": 25.5, "pray_curse_seconds": 299}}', encoding="utf-8")
+    config = Config(str(path))
+    client = web_server.create_app(SettingsEditor(config)).test_client()
+
+    def reject_constant(token):
+        pytest.fail(f"Non-JSON number in settings response: {token}")
+
+    response = client.get("/api/settings")
+    assert response.status_code == 200
+    sections = json.loads(response.get_data(as_text=True), parse_constant=reject_constant)
+    values = {item["key"]: item["value"] for section in sections for item in section["keys"]}
+    assert values["cooldowns.hunt_seconds"] == config.command_cooldowns["hunt"] == 15
+    assert values["cooldowns.battle_seconds"] == config.command_cooldowns["battle"] == 25.5
+    assert values["cooldowns.pray_curse_seconds"] == config.command_cooldowns["pray_curse"] == 300

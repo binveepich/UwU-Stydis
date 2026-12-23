@@ -7,8 +7,7 @@ from utils.helpers import UI
 from core.log import get_logger, cli
 from core.startup import StartupGate
 from core.client_profile import PROFILE, DEFAULT_BUILD_NUMBER
-from core.transport import (Sender, GAP_JITTER_SECONDS, MIN_GAP_SECONDS, NO_REPLY_AUTO_RESUME_MINUTES, NO_REPLY_LIMIT,
-                            NO_REPLY_WAIT_SECONDS, TYPING_SECONDS)
+from core.transport import Sender, NO_REPLY_AUTO_RESUME_SECONDS, NO_REPLY_LIMIT, NO_REPLY_WAIT_SECONDS
 from core.channels import ChannelWatch, account_user_id
 from core.replies import ReplyWaiter
 from core import webhook as _webhook   # p12
@@ -83,9 +82,8 @@ class OwOBot:
         self.sender = Sender(
             self.discord_bot, config.channel,
             should_stop=self.should_stop,
-            min_gap=MIN_GAP_SECONDS,
-            jitter=GAP_JITTER_SECONDS,
-            typing=TYPING_SECONDS,
+            command_cooldowns=config.command_cooldowns,
+            timing_state=state,
             on_fatal=self.request_stop,
         )
         self.sender.on_sent = self._on_sent
@@ -142,11 +140,11 @@ class OwOBot:
         except Exception:
             pass
         self._no_reply_resume.clear()
-        minutes = float(NO_REPLY_AUTO_RESUME_MINUTES or 0)
-        auto = minutes > 0 and self.no_reply_pauses == 1
-        if minutes > 0 and not auto:
+        seconds = float(NO_REPLY_AUTO_RESUME_SECONDS or 0)
+        auto = seconds > 0 and self.no_reply_pauses == 1
+        if seconds > 0 and not auto:
             _log.info("no-reply pause #%d: automatic resume is only used for the first pause of a run", self.no_reply_pauses)
-        threading.Thread(target=self._no_reply_watch, args=(minutes * 60.0 if auto else 0.0,),
+        threading.Thread(target=self._no_reply_watch, args=(seconds if auto else 0.0,),
                          name="no-reply-resume", daemon=True).start()
 
     def _no_reply_watch(self, auto_seconds):
