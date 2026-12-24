@@ -105,10 +105,10 @@ def protect_dashboard(app, config):
         with lock:
             failed_logins[:] = [attempt for attempt in failed_logins if now - attempt < LOGIN_WINDOW_SECONDS]
             if len(failed_logins) >= MAX_FAILED_LOGINS:
-                return render_template("login.html", error="Too many attempts. Try again in 30 seconds."), 429
+                return render_template("login.html", error="Bạn đã thử quá nhiều lần. Hãy đợi 30 giây rồi thử lại."), 429
             if not hmac.compare_digest(given.encode("utf-8"), config.password.encode("utf-8")):
                 failed_logins.append(now)
-                return render_template("login.html", error="Wrong password."), 401
+                return render_template("login.html", error="Mật khẩu chưa đúng."), 401
             failed_logins.clear()
         session.clear()
         session.permanent = True

@@ -31,12 +31,12 @@ Bạn mới ghé lần đầu? Hãy mở **Preview**. Chế độ này dùng d�
 
 | | Tính năng | Bạn nhận được |
 | :---: | --- | --- |
-| 📊 | **Tổng quan** | Hunt, Battle, Pray / Curse, Cowoncy, Gems và Guild Boss trên một màn hình |
+| 🐱 | **Trạng thái rõ ràng** | Chú mèo và một câu tiếng Việt cho biết phiên đang chạy, đang nghỉ hay cần bạn kiểm tra |
+| 📊 | **Tổng quan** | Cowoncy, Hunt, Battle, Pray / Curse, Gem và Guild Boss trên một màn hình |
 | 🖥️ | **Nhật ký trực tiếp** | Dòng mới tự hiện, lọc theo mức, tìm theo từ khóa và xuất ra tệp |
-| 🚦 | **Trạng thái rõ ràng** | Biết phiên đang chạy, đang nghỉ hay cần bạn kiểm tra |
 | ⏱️ | **Đo thời gian lệnh** | Xem lệnh gần nhất chờ hàng đợi, gửi đi và nhận phản hồi mất bao lâu |
-| ⚙️ | **Cài đặt trên web** | Tìm, chỉnh và lưu tùy chọn theo từng nhóm |
-| 🌗 | **Sáng và tối** | Đổi giao diện bằng một nút, hiển thị được trên màn hình nhỏ |
+| ⚙️ | **Cài đặt dễ hiểu** | Mỗi mục có tên và giải thích tiếng Việt, gõ không dấu vẫn tìm được |
+| 🎨 | **Hợp gu của bạn** | Nền sáng hoặc tối, bốn màu chủ đạo, dùng được trên màn hình điện thoại |
 
 ## 🚀 Chạy thử trong 3 bước
 
@@ -83,10 +83,12 @@ Trình duyệt thường tự mở. Nếu không, hãy vào **[http://127.0.0.1:
 | :---: | --- | --- |
 | **1** | 🚦 Trạng thái | Phiên đang làm gì và còn bao lâu thì tự dừng |
 | **2** | 📊 Số liệu | Số lượt, tốc độ mỗi giờ, Cowoncy và số cảnh báo |
-| **3** | ⏱️ Thời gian | Thời gian hoạt động so với thời gian nghỉ |
-| **4** | 🛰️ Phiên | Kênh, Gems, thời gian xử lý lệnh gần nhất và địa chỉ dashboard |
-| **5** | 🖥️ Nhật ký | Những gì vừa xảy ra, cảnh báo và lỗi được tô màu |
-| **6** | 🧭 Chuyển trang | Đổi giữa **Overview & Console** và **Settings** |
+| **3** | ✨ Vừa diễn ra | Các hoạt động mới nhất, viết ngắn gọn bằng tiếng Việt |
+| **4** | ⏱️ Thời gian | Thời gian hoạt động so với thời gian nghỉ |
+| **5** | 🔧 Thông tin kỹ thuật | Bấm để xem kênh, gem, thời gian xử lý lệnh gần nhất và địa chỉ dashboard |
+| **6** | 🧭 Chuyển trang | Đổi giữa **Tổng quan**, **Nhật ký** và **Cài đặt** |
+
+Bấm biểu tượng bảng màu ở góc dưới bên trái để đổi nền sáng, nền tối và màu chủ đạo. Trên điện thoại, nút này nằm ở góc trên bên phải.
 
 ### 🚦 Nhìn là biết phiên đang làm gì
 
@@ -100,7 +102,9 @@ Khi gặp yêu cầu xác minh, ứng dụng dừng gửi lệnh và thông báo
 
 ### ⚙️ Cài đặt dễ tìm
 
-![Trang Settings với các nhóm tùy chọn và ô tìm kiếm](docs/images/settings.png)
+Thời gian tính bằng giây được đổi sẵn ra phút và giờ. Nút **Về mặc định** chỉ điền lại giá trị gốc, bạn bấm **Lưu lại** thì mới áp dụng.
+
+![Trang Cài đặt với các nhóm tùy chọn và ô tìm kiếm](docs/images/settings.png)
 
 Trong Preview, bạn cứ thoải mái thử. Thay đổi chỉ nằm trong bộ nhớ và mất khi đóng chương trình. 🧪
 
@@ -182,3 +186,5 @@ Hunt và Battle có cooldown riêng, tối thiểu 15 giây. Pray và Curse dùn
 ## 💚 Nguồn và giấy phép
 
 UwU-Stydis là fork của [discord-selfbot-owo-bot](https://github.com/ahihiyou20/discord-selfbot-owo-bot) do **ahihiyou20** phát triển. Mã được phát hành theo [GNU GPLv3](LICENSE).
+
+Giao diện dùng biểu tượng [Lucide](https://lucide.dev) ([giấy phép ISC](web/static/lucide-LICENSE.txt)) và phông [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) ([giấy phép OFL](web/static/fonts/OFL.txt)).

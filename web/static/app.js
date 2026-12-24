@@ -19,15 +19,39 @@
   var INFO_SHOWN = { account: 1, channel: 1, prefix: 1, gems: 1, sleep: 1, deep: 1, autostop: 1, captcha: 1 };
 
   var STATE_LABEL = {
-    starting: "Starting",
-    farming: "Farming",
-    sleeping: "Sleeping",
-    deep_sleep: "Deep sleep",
-    paused: "Paused",
-    captcha: "Captcha",
-    stopped: "Stopped",
-    offline: "Bot offline"
+    starting: "Đang khởi động",
+    farming: "Đang chạy",
+    sleeping: "Đang nghỉ",
+    deep_sleep: "Đang nghỉ sâu",
+    paused: "Tạm dừng",
+    captcha: "Có captcha",
+    stopped: "Đã dừng",
+    offline: "Mất kết nối"
   };
+
+  // The big status sentence: what is happening, and whether the person has to do something
+  var STATE_TEXT = {
+    starting: ["Đang khởi động", "Chờ một chút để Stydis kết nối."],
+    farming: ["Mọi thứ đang chạy tốt", "Bạn không cần làm gì cả."],
+    sleeping: ["Đang nghỉ một chút", "Phiên sẽ tự chạy tiếp khi nghỉ xong."],
+    deep_sleep: ["Đang nghỉ một giấc dài", "Phiên sẽ tự chạy tiếp khi nghỉ xong."],
+    paused: ["Đang tạm dừng", "OwO chưa trả lời hoặc phiên đang chờ. Xem nhật ký để biết lý do."],
+    captcha: ["Cần bạn kiểm tra captcha", "Mọi lệnh đang tạm dừng cho đến khi captcha được giải."],
+    stopped: ["Phiên đã dừng", "Hãy chạy lại chương trình nếu bạn muốn tiếp tục."],
+    offline: ["Không kết nối được", "Kiểm tra xem cửa sổ chạy chương trình còn mở không. Trang sẽ tự thử lại."]
+  };
+
+  var CAPTCHA_EVENT = { detected: "phát hiện", resolved: "đã giải", failed: "không giải được" };
+
+  function icon(name) {
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    var use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    svg.setAttribute("class", "ico");
+    svg.setAttribute("aria-hidden", "true");
+    use.setAttribute("href", "#ico-" + name);
+    svg.appendChild(use);
+    return svg;
+  }
 
   // Safe DOM Helper: Never throws if element is missing
   var $ = function (id) {
@@ -100,7 +124,6 @@
   // Telemetry Snapshots
   var snap = null;
   var snapAt = 0;
-  var heroState = null;                 // the state the hero strip last showed (its content fades when it changes)
 
   // Terminal & Log Viewer State
   var autoScroll = true;
@@ -126,7 +149,7 @@
 
   function fmtNumber(n) {
     if (n === null || n === undefined) return "—";
-    return Number(n).toLocaleString("en-US");
+    return Number(n).toLocaleString("vi-VN");
   }
 
   function fmtDuration(sec) {
@@ -134,26 +157,24 @@
     var h = Math.floor(sec / 3600);
     var m = Math.floor((sec % 3600) / 60);
     var s = sec % 60;
-    if (h > 0) return h + "h " + pad2(m) + "m";
-    if (m > 0) return m + "m " + pad2(s) + "s";
-    return s + "s";
+    if (h > 0) return h + " giờ " + pad2(m) + " phút";
+    if (m > 0) return m + " phút " + pad2(s) + " giây";
+    return s + " giây";
   }
 
-  function fmtHM(sec) {
-    sec = Math.max(0, Math.floor(sec));
-    var h = Math.floor(sec / 3600);
-    var m = Math.floor((sec % 3600) / 60);
-    var s = sec % 60;
-    return h > 0 ? h + "h " + pad2(m) + "m" : m + "m " + pad2(s) + "s";
+  // The schedule texts of the CLI info block ("work 7-19 min, break 4-17 min", "off")
+  function viInfo(text) {
+    return String(text).replace(/\bwork\b/g, "chạy").replace(/\bbreak\b/g, "nghỉ").replace(/\bsleep\b/g, "ngủ")
+      .replace(/\bmin\b/g, "phút").replace(/\boff\b/g, "tắt").replace(/\bauto\b/g, "tự động");
   }
 
-  // p21: "≈ 412/h" from a count (or a signed delta) per hour of active time
+  // "khoảng 412 mỗi giờ" from a count (or a signed delta) per hour of active time
   function fmtRate(value, hours, signed) {
     if (value === null || value === undefined || !(hours > 0)) return "—";
     var perHour = Math.round(Number(value) / hours);
     var text = fmtNumber(perHour);
     if (signed && perHour > 0) text = "+" + text;
-    return "≈ " + text + "/h";
+    return "khoảng " + text + " mỗi giờ";
   }
 
   function elapsedSince() {
@@ -174,85 +195,56 @@
   }
 
   // ==========================================================================
-  // VIEWS: OVERVIEW <-> SETTINGS (fade out 160 ms, then the other fades in)
+  // VIEWS: OVERVIEW, LOGS, SETTINGS
   // ==========================================================================
-  var viewTimer = 0;
+  var TABS = ["overview", "logs", "settings"];
 
-  // Shows `view` and hides every other view at once. `animate` plays fx-in on the one shown.
-  function showView(view, animate) {
-    ["view-overview", "view-settings"].forEach(function (id) {
-      var other = $(id);
-      if (other && other !== view) {
-        other.hidden = true;
-        other.classList.remove("active", "fx-in", "fx-out");
-      }
+  function setView(tab, animate) {
+    TABS.forEach(function (name) {
+      var view = $("view-" + name);
+      if (!view) return;
+      var on = name === tab;
+      var wasHidden = view.hidden;
+      view.hidden = !on;
+      view.classList.toggle("active", on);
+      if (on && wasHidden && animate && motionOn()) restartFx(view, "fx-in");
     });
-    if (!view) return;
-    view.hidden = false;
-    view.classList.add("active");
-    view.classList.remove("fx-out");
-    if (animate && motionOn()) restartFx(view, "fx-in");
-  }
-
-  // A switch during the fade finishes it at once, so no half-visible view is left behind.
-  function setView(isOverview, animate) {
-    var target = $(isOverview ? "view-overview" : "view-settings");
-    if (!target) return;
-    if (viewTimer) {
-      clearTimeout(viewTimer);
-      viewTimer = 0;
-      showView(target, false);
-      return;
-    }
-    if (!target.hidden) {
-      target.classList.add("active");
-      return;
-    }
-    var current = $(isOverview ? "view-settings" : "view-overview");
-    if (!animate || !motionOn() || !current || current.hidden) {
-      showView(target, animate);
-      return;
-    }
-    current.classList.remove("fx-in");
-    restartFx(current, "fx-out");
-    viewTimer = setTimeout(function () {
-      viewTimer = 0;
-      showView(target, true);
-    }, 160);
   }
 
   // ==========================================================================
-  // TAB WORKSPACE SWITCHER & DEEP LINKING
+  // TAB SWITCHER & DEEP LINKING
   // ==========================================================================
   function switchTab(tabName, updateUrl) {
-    var isOverview = tabName === "overview";
-    var btnOverview = $("tab-btn-overview");
-    var btnSettings = $("tab-btn-settings");
+    var tab = TABS.indexOf(tabName) >= 0 ? tabName : "overview";
+    TABS.forEach(function (name) {
+      var btn = $("tab-btn-" + name);
+      if (!btn) return;
+      btn.classList.toggle("active", name === tab);
+      btn.setAttribute("aria-selected", name === tab ? "true" : "false");
+    });
 
-    if (btnOverview) {
-      btnOverview.classList.toggle("active", isOverview);
-      btnOverview.setAttribute("aria-selected", isOverview ? "true" : "false");
-    }
-    if (btnSettings) {
-      btnSettings.classList.toggle("active", !isOverview);
-      btnSettings.setAttribute("aria-selected", !isOverview ? "true" : "false");
-    }
+    setView(tab, updateUrl !== false);
 
-    setView(isOverview, updateUrl !== false);
-
-    if (!isOverview && window.StydisSettings && typeof window.StydisSettings.load === "function") {
+    if (tab === "logs" && autoScroll) scrollBottom();
+    if (tab === "settings" && window.StydisSettings && typeof window.StydisSettings.load === "function") {
       window.StydisSettings.load();
     }
 
     if (updateUrl !== false) {
+      window.scrollTo(0, 0);
       try {
-        var isSettingsRoute = window.location.pathname.replace(/\/+$/, "") === "/settings";
-        var newUrl = isOverview ? (isSettingsRoute ? "/" : "/") : (isSettingsRoute ? "/settings" : "/?tab=settings");
-        window.history.replaceState({ tab: tabName }, "", newUrl);
+        window.history.replaceState({ tab: tab }, "", tab === "overview" ? "/" : "/?tab=" + tab);
       } catch (e) {
         /* History navigation sandboxed fallback */
       }
     }
+  }
+
+  function tabFromUrl() {
+    var tab = new URLSearchParams(window.location.search).get("tab");
+    var path = window.location.pathname.replace(/\/+$/, "");
+    if (tab === "settings" || window.location.hash === "#settings" || path === "/settings") return "settings";
+    return tab === "logs" ? "logs" : "overview";
   }
 
   // ==========================================================================
@@ -274,61 +266,54 @@
     box.hidden = rows.length === 0;
   }
 
+  function showState(state) {
+    ["badge", "hero"].forEach(function (id) {
+      var box = $(id);
+      if (box) box.setAttribute("data-state", state);
+    });
+    var text = STATE_TEXT[state] || [state, ""];
+    setTextFx("badge-text", STATE_LABEL[state] || state);
+    setTextFx("hero-state", text[0]);
+    setTextFx("hero-hint", text[1]);
+  }
+
   function render(doc) {
     if (!doc) return;
 
-    // 1. State: top badge, hero strip (the content fades when the state changes)
+    // 1. State: badge, status sentence and the cat
     var state = doc.state || "starting";
-    var badge = $("badge");
-    if (badge) {
-      badge.setAttribute("data-state", state);
-    }
-    setTextFx("badge-text", STATE_LABEL[state] || state);
-
-    var hero = $("hero");
-    if (hero) {
-      hero.setAttribute("data-state", state);
-      if (heroState !== null && heroState !== state) {
-        restartFx(hero, "fx-swap");
-      }
-    }
-    heroState = state;
-    setTextFx("hero-state", STATE_LABEL[state] || state);
+    showState(state);
 
     // Version
     if (doc.version) {
       var versionText = "v" + String(doc.version).replace(/^v/, "");
-      safeSetText("app-version", versionText);
       safeSetText("i-version", versionText);
-      safeSetText("f-discum", doc.version);
     }
 
     var st = doc.stats || {};
 
     // 2. Alert pill: captcha (red) or low cowoncy (amber)
-    var isCaptcha = state === "captcha" || Boolean(doc.captcha && doc.captcha.active);
+    var isCaptcha = state !== "captcha" && Boolean(doc.captcha && doc.captcha.active);
     var isLowCow = Boolean(st.cowoncy_low);
     var alertBanner = $("alert-banner");
     if (alertBanner) {
       if (isCaptcha) {
         alertBanner.setAttribute("data-kind", "captcha");
-        safeSetText("alert-icon", "🚨");
-        safeSetText("alert-title", "CAPTCHA Resolution In Progress");
-        safeSetText("alert-message", "Automation paused for captcha solver or manual intervention.");
+        safeSetText("alert-title", "Có captcha đang chờ.");
+        safeSetText("alert-message", "Các lệnh tạm dừng cho đến khi captcha được giải.");
         var lastEv = doc.captcha && doc.captcha.last_event;
         if (lastEv && lastEv.at) {
           var timePart = String(lastEv.at).substring(11, 19);
-          safeSetText("alert-meta", (lastEv.event ? lastEv.event.toUpperCase() + " at " : "") + timePart);
+          safeSetText("alert-meta", "Lúc " + timePart);
         } else {
-          safeSetText("alert-meta", "Active");
+          safeSetText("alert-meta", "");
         }
         showFx(alertBanner, true);
       } else if (isLowCow) {
         alertBanner.setAttribute("data-kind", "cowoncy");
-        safeSetText("alert-icon", "⚠️");
-        safeSetText("alert-title", "Low Cowoncy Warning");
-        safeSetText("alert-message", "Cowoncy balance is critically low (< 100). Commands may fail.");
-        safeSetText("alert-meta", "Balance: " + fmtNumber(st.cowoncy));
+        safeSetText("alert-title", "Sắp hết cowoncy.");
+        safeSetText("alert-message", "Một số lệnh có thể không chạy được.");
+        safeSetText("alert-meta", "Số dư: " + fmtNumber(st.cowoncy));
         showFx(alertBanner, true);
       } else {
         showFx(alertBanner, false);
@@ -345,43 +330,24 @@
     var hasDelta = st.cowoncy_delta !== null && st.cowoncy_delta !== undefined;
     var cowDelta = $("stat-cowoncy-delta");
     if (cowDelta) {
-      setTextFx(cowDelta, hasDelta ? "Δ " + st.cowoncy_delta_formatted : "");
+      setTextFx(cowDelta, hasDelta ? (st.cowoncy_delta > 0 ? "+" : "") + fmtNumber(st.cowoncy_delta) : "");
       cowDelta.classList.toggle("good", hasDelta && st.cowoncy_delta > 0);
       cowDelta.classList.toggle("bad", hasDelta && st.cowoncy_delta < 0);
       cowDelta.classList.toggle("off", !hasDelta || st.cowoncy_delta === 0);
     }
     var hasStart = st.cowoncy_initial !== null && st.cowoncy_initial !== undefined;
-    setTextFx("stat-cowoncy-start", hasStart ? "start: " + fmtNumber(st.cowoncy_initial) : "");
+    setTextFx("stat-cowoncy-start", hasStart ? fmtNumber(st.cowoncy_initial) : "");
 
     // Gems used / inventory checks
     setTextFx("stat-gems-used", fmtNumber(st.gems_used));
     setTextFx("stat-gems-inv", fmtNumber(st.gems_inv));
 
-    // Boss joined (number + unit span, built with textContent)
-    var bossEl = $("stat-boss");
-    if (bossEl) {
-      var bossText = fmtNumber(st.boss_joined) + " joined";
-      if (bossEl.textContent !== bossText) {
-        bossEl.textContent = "";
-        bossEl.appendChild(document.createTextNode(fmtNumber(st.boss_joined) + " "));
-        var unitSpan = document.createElement("span");
-        unitSpan.className = "unit";
-        unitSpan.textContent = "joined";
-        bossEl.appendChild(unitSpan);
-        if (motionOn()) restartFx(bossEl, "fx-swap");
-      }
-    }
+    setTextFx("stat-boss", fmtNumber(st.boss_joined));
 
     // Health (tri-metric pills)
     setTextFx("stat-warn", fmtNumber(st.warnings));
     setTextFx("stat-err", fmtNumber(st.errors));
     setTextFx("stat-timeouts", fmtNumber(st.reply_timeouts));
-
-    var lowCow = $("stat-low-cowoncy");
-    if (lowCow) {
-      lowCow.hidden = !st.cowoncy_low;
-      lowCow.textContent = st.cowoncy_low ? "Low balance: " + fmtNumber(st.cowoncy) : "";
-    }
 
     var cardIssues = $("card-issues");
     if (cardIssues) {
@@ -389,11 +355,14 @@
       var hasWarn = (st.warnings || 0) > 0 || (st.reply_timeouts || 0) > 0 || st.cowoncy_low;
       cardIssues.classList.toggle("has-err", hasErr);
       cardIssues.classList.toggle("has-warn", !hasErr && Boolean(hasWarn));
+      setTextFx("health-text", hasErr ? "Có lỗi" : (hasWarn ? "Cần để ý" : "Ổn định"));
+      var seeIssues = $("btn-see-issues");
+      if (seeIssues) seeIssues.hidden = !hasErr;
     }
 
     // 4. Details: gems, schedules, session and environment
     var gemsCfg = infoValue(doc, "gems");
-    setTextFx("i-gems", gemsCfg);
+    setTextFx("i-gems", viInfo(gemsCfg));
     var gemsEl = $("i-gems");
     if (gemsEl) {
       gemsEl.classList.toggle("off", gemsCfg === "off" || gemsCfg === "—");
@@ -406,7 +375,7 @@
       activeGems.forEach(function (gem) {
         var chip = document.createElement("span");
         chip.className = "gem-chip active";
-        chip.textContent = "✦ " + gem;
+        chip.textContent = gem;
         gemsBadges.appendChild(chip);
       });
       if (doc.gems.status && doc.gems.status !== "all active" && doc.gems.status !== "off") {
@@ -420,14 +389,14 @@
     setTextFx("i-prefix", doc.prefix ? JSON.stringify(doc.prefix) : "—");
 
     var sVal = infoValue(doc, "sleep");
-    setTextFx("i-sleep", sVal);
+    setTextFx("i-sleep", viInfo(sVal));
     var sleepEl = $("i-sleep");
     if (sleepEl) {
       sleepEl.classList.toggle("off", sVal === "off" || sVal === "—");
     }
 
     var dVal = infoValue(doc, "deep");
-    setTextFx("i-deep", dVal);
+    setTextFx("i-deep", viInfo(dVal));
     var deepEl = $("i-deep");
     if (deepEl) {
       deepEl.classList.toggle("off", dVal === "off" || dVal === "—");
@@ -435,7 +404,7 @@
 
     setTextFx("i-account", doc.account || "—");
     setTextFx("i-channel", doc.channel_id || "—");
-    setTextFx("i-started", doc.started_at ? doc.started_at.replace("T", " ") : "—");
+    setTextFx("i-started", doc.started_at ? new Date(doc.started_at).toLocaleString("vi-VN") : "—");
 
     // Dashboard LAN address
     var here = window.location.protocol + "//" + window.location.host;
@@ -450,19 +419,19 @@
       var capBefore = capEl.textContent;
       capEl.textContent = "";
       var capCfg = infoValue(doc, "captcha");
-      capEl.appendChild(document.createTextNode(capCfg));
+      capEl.appendChild(document.createTextNode(viInfo(capCfg)));
       if (doc.captcha) {
         var capBadge = document.createElement("span");
         if (doc.captcha.active) {
           capBadge.className = "gem-chip missing";
-          capBadge.textContent = "in progress";
+          capBadge.textContent = "đang chờ";
           capEl.appendChild(document.createTextNode(" "));
           capEl.appendChild(capBadge);
         } else if (doc.captcha.last_event) {
           var ev = doc.captcha.last_event;
           var when = ev.at ? ev.at.substring(11, 19) : "";
           capBadge.className = "gem-chip " + (ev.event === "failed" ? "missing" : "active");
-          capBadge.textContent = "last: " + ev.event + (when ? " " + when : "");
+          capBadge.textContent = (CAPTCHA_EVENT[ev.event] || ev.event) + (when ? " lúc " + when : "");
           capEl.appendChild(document.createTextNode(" "));
           capEl.appendChild(capBadge);
         }
@@ -488,25 +457,22 @@
 
     // Master Uptime
     var upSec = (snap.uptime_seconds || 0) + (running ? el : 0);
-    safeSetText("uptime", fmtDuration(upSec));
 
     // Active vs Idle
     var idleSec = (snap.idle_seconds || 0) + (running && snap.idle_now ? el : 0);
     idleSec = Math.min(idleSec, upSec);
     var activeSec = Math.max(0, upSec - idleSec);
 
-    safeSetText("active-uptime", fmtHM(activeSec));
-    safeSetText("time-uptime", fmtHM(upSec));
-    safeSetText("time-active", fmtHM(activeSec));
-    safeSetText("time-idle", fmtHM(idleSec));
+    safeSetText("time-uptime", fmtDuration(upSec));
+    safeSetText("time-active", fmtDuration(activeSec));
+    safeSetText("time-idle", fmtDuration(idleSec));
 
     // Ratio & Idle Pct
     var idlePct = upSec > 0 ? (idleSec / upSec * 100) : 0;
     var activePct = Math.max(0, 100 - idlePct);
     var pctEl = $("time-idle-pct");
     if (pctEl) {
-      pctEl.textContent = "(" + idlePct.toFixed(1) + "%)";
-      pctEl.className = "pct " + (idlePct > 60 ? "bad" : (idlePct >= 30 ? "warn" : "good"));
+      pctEl.textContent = "(" + Math.round(idlePct) + "%)";
     }
 
     var barActive = $("ratio-bar-active");
@@ -526,10 +492,11 @@
     safeSetText("rate-cowoncy", rateOk ? fmtRate(st.cowoncy_delta, hours, true) : "—");
 
     // Sleep / deep sleep countdown (in the hero) - hidden while a captcha takes the hero's place
-    var captchaNow = snap.state === "captcha" || Boolean(snap.captcha && snap.captcha.active);
+    var hideTimers = snap.state === "captcha" || snap.state === "stopped";
+    var captchaNow = Boolean(snap.captcha && snap.captcha.active);
     var timers = $("hero-timers");
     if (timers) {
-      timers.hidden = captchaNow;
+      timers.hidden = hideTimers || captchaNow;
     }
 
     var s = snap.sleep || {};
@@ -537,27 +504,20 @@
     var nowText = "";
 
     if (snap.state === "stopped") {
-      nowText = "stopped";
+      nowText = STATE_LABEL.stopped;
       showFx(sleepWrap, false);
     } else if (s.active && s.remaining_seconds !== null) {
       var remSec = Math.max(0, s.remaining_seconds - el);
       var isDeep = s.type === "deep_sleep";
-      nowText = (isDeep ? "deep sleep" : "sleeping") + " · " + fmtDuration(remSec) + " left (until " + (s.until || "—") + ")";
+      nowText = STATE_LABEL[isDeep ? "deep_sleep" : "sleeping"] + ", còn " + fmtDuration(remSec) + " (đến " + (s.until || "—") + ")";
 
       if (sleepWrap) {
         showFx(sleepWrap, true);
-        sleepWrap.classList.toggle("deep", isDeep);
-        safeSetText("sleep-type-tag", isDeep ? "Deep Sleep" : "Short Sleep");
-        var tagEl = $("sleep-type-tag");
-        if (tagEl) {
-          tagEl.classList.toggle("deep", isDeep);
-        }
-        safeSetText("sleep-countdown-timer", fmtDuration(remSec) + " left");
-        safeSetText("sleep-box-footer", "Until " + (s.until || "—"));
+        safeSetText("sleep-type-tag", "Chạy tiếp lúc " + (s.until || "—"));
+        safeSetText("sleep-countdown-timer", "còn " + fmtDuration(remSec));
 
         var fillEl = $("sleep-progress-fill");
         if (fillEl) {
-          fillEl.classList.toggle("deep", isDeep);
           // Visual countdown percentage
           var totalApprox = Math.max(s.remaining_seconds, 60);
           var progressPct = Math.min(100, Math.max(5, (remSec / totalApprox) * 100));
@@ -565,7 +525,7 @@
         }
       }
     } else {
-      nowText = STATE_LABEL[snap.state] ? STATE_LABEL[snap.state].toLowerCase() : snap.state;
+      nowText = STATE_LABEL[snap.state] || snap.state;
       showFx(sleepWrap, false);
     }
     safeSetText("i-now", nowText);
@@ -573,18 +533,20 @@
     var timing = snap.command_timing;
     var timingText = "—";
     if (timing) {
-      timingText = timing.kind + " · queue " + timing.queue_seconds + " s · HTTP " + timing.request_seconds +
-        " s · reply " + timing.reply_seconds + " s";
-      if (timing.attempts > 1) timingText += " · retries " + timing.retry_seconds + " s";
+      timingText = timing.kind + ": chờ lượt " + timing.queue_seconds + " giây, gửi " + timing.request_seconds +
+        " giây, trả lời " + timing.reply_seconds + " giây";
+      if (timing.attempts > 1) timingText += ", thử lại " + timing.retry_seconds + " giây";
     }
     safeSetText("i-command-timing", timingText);
 
     // AutoStop countdown (details card and hero strip show the same text)
     var a = snap.autostop || {};
-    var aText = "off";
+    var aText = "tắt";
+    var aPct = 0;
     if (a.enabled) {
       var aRem = (a.remaining_seconds !== null && a.remaining_seconds !== undefined) ? Math.max(0, a.remaining_seconds - el) : null;
-      aText = aRem === null ? (a.seconds + " s") : (fmtDuration(aRem) + " left of " + a.seconds + " s");
+      aText = aRem === null ? fmtDuration(a.seconds) : "còn " + fmtDuration(aRem);
+      if (aRem !== null && a.seconds > 0) aPct = Math.min(100, aRem / a.seconds * 100);
     }
     var autoEl = $("i-autostop");
     if (autoEl) {
@@ -592,6 +554,10 @@
     }
     safeSetText("i-autostop", aText);
     safeSetText("hero-autostop", aText);
+    var autoWrap = $("autostop-wrap");
+    if (autoWrap) autoWrap.hidden = !a.enabled;
+    var autoFill = $("autostop-fill");
+    if (autoFill) autoFill.style.width = aPct.toFixed(1) + "%";
   }
 
   // ==========================================================================
@@ -623,16 +589,7 @@
       .catch(function (err) {
         // Defensive: Log failure without breaking the UI
         console.warn("Status poll warning:", err);
-        var badge = $("badge");
-        if (badge) {
-          badge.setAttribute("data-state", "offline");
-        }
-        var hero = $("hero");
-        if (hero) {
-          hero.setAttribute("data-state", "offline");
-        }
-        setTextFx("badge-text", STATE_LABEL.offline);
-        setTextFx("hero-state", STATE_LABEL.offline);
+        showState("offline");
       })
       .finally(function () {
         clearTimeout(timeout);
@@ -647,6 +604,80 @@
   var LINE_RE = /^(?:\d{4}-\d\d-\d\d )?(\d\d:\d\d:\d\d) \| (\w+)\s*\| ([^|]*?) \| ([\s\S]*)$/;
   var logBox = $("log");
   var rowsBox = $("log-rows");
+  var LEVEL_TEXT = { DEBUG: "Chi tiết", INFO: "Thông tin", WARNING: "Cảnh báo", ERROR: "Lỗi", CRITICAL: "Lỗi nặng" };
+
+  function levelMatch(level) {
+    return activeLevelFilter === "ALL" || level === activeLevelFilter ||
+      (activeLevelFilter === "ERROR" && level === "CRITICAL");
+  }
+
+  // The overview feed: the newest log lines in plain words. A line no rule knows is shown as it was logged.
+  var FEED_SIZE = 6;
+  var FEED_RULES = [
+    [/^(?:sent: \S+ |SENT (?:ow\S* )?)(\w+)/, "message-circle", "Đã gửi lệnh $1"],
+    [/^reply found for (.+?) after/, "check", "OwO đã trả lời $1"],
+    [/^(?:reply timeout)/, "timer", "OwO trả lời quá chậm"],
+    [/^hunt: (\d+) animals/, "crosshair", "Săn được $1 con thú"],
+    [/^battle: won \+(\d+)/, "swords", "Thắng trận, nhận $1 cowoncy"],
+    [/^pray: blessed/, "hand-heart", "Đã pray xong"],
+    [/^daily reward claimed(?: \(\+(\d+))?/, "coins", "Đã nhận quà hằng ngày"],
+    [/^inventory: (\d+) lootbox/, "gem", "Đã xem kho, có $1 lootbox"],
+    [/^sell: sold/, "store", "Đã bán thú"],
+    [/^gems: (\w+) gem active/, "gem", "Gem $1 đang hoạt động"],
+    [/^(\w+) gem used/, "gem", "Đã dùng gem $1"],
+    [/^guild boss: joined/, "skull", "Đã tham gia guild boss"],
+    [/^guild boss appeared/, "skull", "Guild boss vừa xuất hiện"],
+    [/^(?:sleep break|sleeping \d|deep sleep: (?:\d+ s|working))/, "bed", "Bắt đầu nghỉ"],
+    [/(?:farming resumed|deep sleep: resuming)/, "activity", "Tiếp tục chạy"],
+    [/^farming paused/, "timer", "Tạm dừng"],
+    [/^no reply from OwO/, "timer", "OwO không trả lời, tạm dừng"],
+    [/^websocket reconnecting/, "refresh-cw", "Đang kết nối lại với Discord"],
+    [/^websocket connected/, "check", "Đã kết nối với Discord"],
+    [/^captcha detected/, "triangle-alert", "Phát hiện captcha"],
+    [/^captcha resolved/, "check", "Đã giải xong captcha"]
+  ];
+
+  function feedItem(raw) {
+    var m = LINE_RE.exec(raw);
+    if (!m || m[2].toUpperCase() === "DEBUG") return null;
+    var item = { time: m[1], level: m[2].toUpperCase(), icon: "activity", text: m[4] };
+    FEED_RULES.some(function (rule) {
+      var hit = rule[0].exec(m[4]);
+      if (!hit) return false;
+      item.icon = rule[1];
+      item.text = rule[2].replace("$1", hit[1] || "");
+      return true;
+    });
+    return item;
+  }
+
+  function renderFeed() {
+    var box = $("feed");
+    if (!box) return;
+    var items = [];
+    for (var i = rawLogLines.length - 1; i >= 0 && items.length < FEED_SIZE; i--) {
+      var item = feedItem(rawLogLines[i]);
+      if (item) items.push(item);
+    }
+    if (!items.length) return;
+    box.textContent = "";
+    items.forEach(function (item) {
+      var li = document.createElement("li");
+      li.className = item.level === "WARNING" ? "is-warn" : (item.level === "INFO" ? "" : "is-err");
+      var ico = document.createElement("span");
+      ico.className = "feed-ico";
+      ico.appendChild(icon(item.icon));
+      var text = document.createElement("span");
+      text.className = "feed-text";
+      text.textContent = item.text;
+      var time = document.createElement("time");
+      time.textContent = item.time;
+      li.appendChild(ico);
+      li.appendChild(text);
+      li.appendChild(time);
+      box.appendChild(li);
+    });
+  }
 
   function makeRow(raw) {
     var row = document.createElement("div");
@@ -663,15 +694,15 @@
 
       var t = document.createElement("span");
       t.className = "t";
-      t.textContent = m[1] + " ";
+      t.textContent = m[1];
 
       var lv = document.createElement("span");
       lv.className = "lv";
-      lv.textContent = (m[2] + "     ").substring(0, 7) + " ";
+      lv.textContent = LEVEL_TEXT[level] || level;
 
       var c = document.createElement("span");
       c.className = "c";
-      c.textContent = m[3] + " ";
+      c.textContent = m[3];
 
       var msg = document.createElement("span");
       msg.className = "msg";
@@ -683,14 +714,14 @@
       row.appendChild(msg);
     } else {
       level = lastLevel;
-      row.className = "row lv-" + level;
+      row.className = "row plain lv-" + level;
       row.setAttribute("data-level", level);
       row.setAttribute("data-raw", searchText);
       row.textContent = raw;
     }
 
     // Check filter match
-    var levelMatches = (activeLevelFilter === "ALL" || level === activeLevelFilter);
+    var levelMatches = levelMatch(level);
     var searchMatches = (!activeSearchQuery || searchText.indexOf(activeSearchQuery) >= 0);
     row.hidden = !(levelMatches && searchMatches);
 
@@ -698,7 +729,7 @@
   }
 
   function nearBottom() {
-    if (!logBox) return true;
+    if (!logBox || !logBox.clientHeight) return true;
     return logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 50;
   }
 
@@ -716,7 +747,9 @@
     for (var i = 0; i < total; i++) {
       if (!rowsBox.children[i].hidden) visible++;
     }
-    counterEl.textContent = (visible === total) ? total + " lines" : visible + " / " + total + " lines";
+    counterEl.textContent = (visible === total) ? total + " dòng" : visible + " / " + total + " dòng";
+    var emptyEl = $("log-empty");
+    if (emptyEl) emptyEl.hidden = !(total > 0 && visible === 0);
   }
 
   function filterAllRows() {
@@ -727,7 +760,7 @@
       var rLevel = row.getAttribute("data-level") || "INFO";
       var rText = row.getAttribute("data-raw") || "";
 
-      var levelMatches = (activeLevelFilter === "ALL" || rLevel === activeLevelFilter);
+      var levelMatches = levelMatch(rLevel);
       var searchMatches = (!activeSearchQuery || rText.indexOf(activeSearchQuery) >= 0);
       row.hidden = !(levelMatches && searchMatches);
     }
@@ -801,6 +834,7 @@
     trimRows();
     if (autoScroll) scrollBottom();
     updateLogCounters();
+    renderFeed();
   }
 
   function clearLogRows() {
@@ -845,6 +879,7 @@
         }
 
         updateLogCounters();
+        renderFeed();
 
         if (replace && !keep) {
           logBox.scrollTop = logBox.scrollHeight - oldHeight + oldTop;
@@ -883,7 +918,7 @@
       if (es === logStream) {
         if (logFallbackTimer) clearInterval(logFallbackTimer);
         logFallbackTimer = null;
-        logConnectionState("live", "live");
+        logConnectionState("live", "đang cập nhật trực tiếp");
       }
     };
 
@@ -902,7 +937,7 @@
 
     es.onerror = function () {
       if (es === logStream) {
-        logConnectionState("retry", "reconnecting…");
+        logConnectionState("retry", "đang kết nối lại…");
         es.close();
         if (!logFallbackTimer) {
           logFallbackTimer = setInterval(pollLogFallback, 5000);
@@ -916,7 +951,7 @@
       logStream = null;
       clearLogRows();
       updateLogCounters();
-      logConnectionState("retry", "reloading…");
+      logConnectionState("retry", "đang tải lại…");
       startLogViewer();
     });
     es.addEventListener("gap", function () {
@@ -950,7 +985,7 @@
         if (stream !== logStream || cursor !== logCursor || !logFallbackTimer) return;
         if (doc.reset) {
           return loadLines(Math.min(MAX_ROWS, Math.max(FIRST_LINES, rowsBox ? rowsBox.children.length : 0)), true, controller.signal)
-            .then(function () { addLines(["[Log history restarted; reloaded the latest lines.]"]); });
+            .then(function () { addLines(["[Nhật ký đã bắt đầu lại; vừa tải các dòng mới nhất.]"]); });
         }
         if (doc.gap) showLogGapWarning();
         addLines(doc.lines);
@@ -966,7 +1001,8 @@
     var btn = $("btn-scroll");
     if (btn) {
       btn.setAttribute("aria-pressed", on ? "true" : "false");
-      btn.textContent = "Auto-scroll: " + (on ? "on" : "off");
+      var label = btn.querySelector("span");
+      if (label) label.textContent = "Tự cuộn: " + (on ? "bật" : "tắt");
     }
     if (on) scrollBottom();
   }
@@ -1003,11 +1039,10 @@
     return Promise.resolve(fallbackCopy(text));
   }
 
-  // One-Click Copy Handlers: the button shows "Copied" for 1.2 s
+  // One-Click Copy Handlers: the button shows a check mark for 1.2 s
   function setupCopyButton(btnId, targetId) {
     var btn = $(btnId);
     if (!btn) return;
-    var icon = btn.textContent;
     var timer = 0;
     btn.addEventListener("click", function () {
       var target = $(targetId);
@@ -1017,11 +1052,10 @@
       copyText(text).then(function (ok) {
         if (!ok) return;
         clearTimeout(timer);
-        btn.textContent = "Copied";
+        btn.replaceChildren(icon("check"));
         btn.classList.add("copied");
-        restartFx(btn, "fx-swap");
         timer = setTimeout(function () {
-          btn.textContent = icon;
+          btn.replaceChildren(icon("copy"));
           btn.classList.remove("copied");
         }, 1200);
       });
@@ -1033,19 +1067,58 @@
   // ==========================================================================
 
   // Tab Switcher Click Handlers
-  var btnTabOverview = $("tab-btn-overview");
-  if (btnTabOverview) {
-    btnTabOverview.addEventListener("click", function () {
-      switchTab("overview", true);
-    });
-  }
+  TABS.forEach(function (name) {
+    var btn = $("tab-btn-" + name);
+    if (btn) btn.addEventListener("click", function () { switchTab(name, true); });
+  });
 
-  var btnTabSettings = $("tab-btn-settings");
-  if (btnTabSettings) {
-    btnTabSettings.addEventListener("click", function () {
-      switchTab("settings", true);
+  // Shortcuts from the overview to the log page
+  function openLogs(level) {
+    var chip = document.querySelector('#log-filter-chips [data-level="' + level + '"]');
+    if (chip) chip.click();
+    switchTab("logs", true);
+  }
+  if ($("btn-all-logs")) $("btn-all-logs").addEventListener("click", function () { openLogs("ALL"); });
+  if ($("btn-see-issues")) $("btn-see-issues").addEventListener("click", function () { openLogs("ERROR"); });
+
+  // Look menu: light / dark and the accent colour, both remembered in this browser
+  var look = $("look");
+  var btnLook = $("btn-look");
+  function setLook(open) {
+    if (!look || !btnLook) return;
+    look.hidden = !open;
+    btnLook.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  if (look && btnLook) {
+    btnLook.addEventListener("click", function () { setLook(look.hidden); });
+    document.addEventListener("click", function (ev) {
+      if (!look.hidden && !look.contains(ev.target) && !btnLook.contains(ev.target)) setLook(false);
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && !look.hidden) {
+        setLook(false);
+        btnLook.focus();
+      }
     });
   }
+  var swatches = document.querySelectorAll("#swatches .swatch");
+  function markAccent() {
+    swatches.forEach(function (s) {
+      s.setAttribute("aria-pressed", s.dataset.accent === document.documentElement.dataset.accent ? "true" : "false");
+    });
+  }
+  swatches.forEach(function (s) {
+    s.addEventListener("click", function () {
+      document.documentElement.dataset.accent = s.dataset.accent;
+      try {
+        window.localStorage.setItem("stydis-accent", s.dataset.accent);
+      } catch (e) {
+        /* storage blocked: the choice lasts for this page only */
+      }
+      markAccent();
+    });
+  });
+  markAccent();
 
   // Theme toggle (p21): the colour change fades for 300 ms, then the choice is saved
   var btnTheme = $("btn-theme");
@@ -1123,6 +1196,7 @@
       var chips = filterContainer.querySelectorAll(".chip");
       chips.forEach(function (c) {
         c.classList.toggle("active", c === chip);
+        c.setAttribute("aria-pressed", c === chip ? "true" : "false");
       });
       filterAllRows();
     });
@@ -1178,10 +1252,8 @@
   // INITIALIZATION & ROUTING
   // ==========================================================================
   function initRouting() {
-    var params = new URLSearchParams(window.location.search);
-    var path = window.location.pathname.replace(/\/+$/, "");
-    var isSettings = params.get("tab") === "settings" || window.location.hash === "#settings" || path === "/settings";
-    switchTab(isSettings ? "settings" : "overview", false);
+    var isSettings = tabFromUrl() === "settings";
+    switchTab(tabFromUrl(), false);
 
     if (isSettings) {
       // settings.js loads after this script: the form is requested once the page has finished loading
@@ -1193,10 +1265,7 @@
     }
 
     window.addEventListener("popstate", function () {
-      var p = new URLSearchParams(window.location.search);
-      var pt = window.location.pathname.replace(/\/+$/, "");
-      var s = p.get("tab") === "settings" || window.location.hash === "#settings" || pt === "/settings";
-      switchTab(s ? "settings" : "overview", false);
+      switchTab(tabFromUrl(), false);
     });
   }
 
