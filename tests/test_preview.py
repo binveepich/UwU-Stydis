@@ -38,7 +38,14 @@ class PreviewTest(unittest.TestCase):
 
     def test_page_shows_the_current_number_of_settings(self):
         with self.client.get("/") as response:
-            self.assertIn(("Search %d settings" % len(self.settings())).encode(), response.data)
+            self.assertIn(("Tìm trong %d cài đặt" % len(self.settings())).encode(), response.data)
+
+    def test_every_setting_has_vietnamese_text(self):
+        with self.client.get("/static/settings-text.js") as response:
+            text = response.get_data(as_text=True)
+        missing = [key for key in self.settings()
+                   if '"%s": [' % key not in text and "\n    %s: [" % key not in text]
+        self.assertEqual(missing, [])
 
     def test_status_and_recent_logs_are_seeded(self):
         status = self.client.get("/api/status")

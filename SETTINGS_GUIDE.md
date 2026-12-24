@@ -160,7 +160,7 @@ Key `dashboard.ip` được giữ để đọc cấu hình cũ. Ứng dụng m�
 | `dashboard.enabled` | Bật dashboard trên máy đang chạy ứng dụng. Chế độ LAN là tùy chọn. | boolean | `true` | `true` / `false` | `true` | `main.py` | đang dùng |
 | `dashboard.port` | Cổng TCP của dashboard. | số nguyên | `7270` | `1` đến `65535` | `7270` | `web/server.py` | đang dùng |
 | `dashboard.ip` | Nhãn địa chỉ ở bản cũ. Chế độ LAN dùng `dashboard.lan_host`. | chuỗi | `""` | IPv4 hoặc rỗng | `""` | `data/config.py` | tương thích |
-| `dashboard.password` | Mật khẩu của dashboard (p17, tùy chọn). **Trống hoặc không có key** = không đặt mật khẩu: dashboard chạy như trước. Khi đã đặt: mọi yêu cầu **thay đổi** cài đặt (`POST /api/settings`, nút Save và Reset Section trên trang cài đặt) phải gửi header `X-Dashboard-Password` đúng mật khẩu; thiếu hoặc sai thì bot trả 401, trang hiện ô nhập mật khẩu và giữ nguyên các thay đổi chưa lưu. Trong chế độ mặc định, chỉ máy đang chạy ứng dụng đọc được trang và API. Khi bật LAN, mọi trang và API yêu cầu đăng nhập. Key này không có mặc định trong `NEW_KEY_DEFAULTS`, nên bot không tự thêm vào file. Không sửa được từ dashboard (mục 23); đổi bằng cách sửa `settings.json` rồi khởi động lại bot. Mật khẩu không bao giờ được ghi vào log (được che như token). | chuỗi | `""` (trống = tắt) | chuỗi bất kỳ; nên dài ít nhất 8 ký tự (ngắn hơn thì có cảnh báo khi khởi động) | `"<MAT_KHAU_CUA_BAN>"` | `web/server.py:57` (`_configured_password`), `web/server.py:61` (`_check_password`), `web/server.py:334` (chặn `POST`), `main.py:207` (cảnh báo khi khởi động), `core/log.py:71` (che trong log), `data/config.py:131` (không sửa được từ dashboard) | đang dùng |
+| `dashboard.password` | Mật khẩu của dashboard (p17, tùy chọn). **Trống hoặc không có key** = không đặt mật khẩu: dashboard chạy như trước. Khi đã đặt: mọi yêu cầu **thay đổi** cài đặt (`POST /api/settings`, nút **Lưu lại** trên trang Cài đặt) phải gửi header `X-Dashboard-Password` đúng mật khẩu; thiếu hoặc sai thì bot trả 401, trang hiện ô nhập mật khẩu và giữ nguyên các thay đổi chưa lưu. Trong chế độ mặc định, chỉ máy đang chạy ứng dụng đọc được trang và API. Khi bật LAN, mọi trang và API yêu cầu đăng nhập. Key này không có mặc định trong `NEW_KEY_DEFAULTS`, nên bot không tự thêm vào file. Không sửa được từ dashboard (mục 23); đổi bằng cách sửa `settings.json` rồi khởi động lại bot. Mật khẩu không bao giờ được ghi vào log (được che như token). | chuỗi | `""` (trống = tắt) | chuỗi bất kỳ; nên dài ít nhất 8 ký tự (ngắn hơn thì có cảnh báo khi khởi động) | `"<MAT_KHAU_CUA_BAN>"` | `web/server.py:57` (`_configured_password`), `web/server.py:61` (`_check_password`), `web/server.py:334` (chặn `POST`), `main.py:207` (cảnh báo khi khởi động), `core/log.py:71` (che trong log), `data/config.py:131` (không sửa được từ dashboard) | đang dùng |
 | `log` | Khối chứa key bên dưới. | đối tượng | `{"max_files": 20}` | | | `data/config.py:353` | đang dùng |
 | `log.max_files` | Số file log của các lần chạy được giữ lại trong `logs/`. Khi khởi động, nếu nhiều hơn số này thì xóa file CŨ NHẤT (so theo thời gian ghi trong TÊN file, không theo ngày sửa file). File của lần chạy hiện tại không bao giờ bị xóa. `0` = giữ tất cả, không xóa gì. | số nguyên | `20` | `>= 0` | `20` | `data/config.py:353`, `main.py:289`, `core/log.py:157` | đang dùng |
 
@@ -372,14 +372,14 @@ Chưa hiển thị: độ hiếm và số cowoncy nhận được của hộp, v
 
 ## 23. Trang cài đặt trên dashboard (p13)
 
-Mở dashboard (`http://127.0.0.1:7270` hoặc địa chỉ HTTPS đã cấu hình) rồi bấm nút bánh răng `⚙` ở góc trên, hoặc mở trực tiếp `/settings`. Trang hiện mọi key mà dashboard được phép sửa, nhóm theo mục. Mỗi key có nhãn, tên key, mô tả và ô nhập đúng kiểu (công tắc, số, chữ, danh sách chọn, hoặc danh sách cách nhau bằng dấu phẩy).
+Mở dashboard (`http://127.0.0.1:7270` hoặc địa chỉ HTTPS đã cấu hình) rồi bấm **Cài đặt**, hoặc mở trực tiếp `/settings`. Trang hiện mọi key mà dashboard được phép sửa, nhóm theo mục. Mỗi key có tên tiếng Việt, mô tả và ô nhập đúng kiểu (công tắc, số, chữ, thanh trượt hoặc nút chọn). Đánh dấu **Hiện tên kỹ thuật trong settings.json** ở cuối trang để xem tên key.
 
-- **Lưu**: trang không tự lưu. Sửa xong bấm **Save**. Ô nào sai (ngoài khoảng, sai kiểu) được báo ngay dưới ô đó và không có gì được ghi.
-- **Khôi phục mặc định**: nút "Reset to defaults" của mục lưu ngay giá trị mặc định của mục đó.
+- **Lưu**: trang không tự lưu. Sửa xong bấm **Lưu lại**. Ô nào sai (ngoài khoảng, sai kiểu) được báo ngay dưới ô đó và không có gì được ghi.
+- **Khôi phục mặc định**: nút **Về mặc định** của mục điền sẵn giá trị mặc định. Bấm **Lưu lại** thì mới áp dụng.
 - **Ghi file**: mỗi lần lưu, bot ghi `settings.json` (thụt lề 4, giữ nguyên chữ có dấu), rồi nạp lại cấu hình. Từ p19 không còn file sao lưu `.bakN`. Mỗi key đổi có một dòng log `sys config changed via dashboard: <key> = <giá trị>`.
 - **API**: `GET /api/settings` trả danh sách mục, mỗi key kèm kiểu, mặc định, mô tả, giá trị hiện tại. `POST /api/settings` nhận một đối tượng `{"key": giá trị, ...}`. POST có kiểm tra: một giá trị sai thì không ghi gì và trả 400 với danh sách lỗi.
 
-**Áp dụng ngay hay sau khi khởi động lại** (dòng "Requires restart" trên trang):
+**Áp dụng ngay hay sau khi khởi động lại** (dòng "Có hiệu lực sau khi khởi động lại" trên trang):
 
 | Mục | Key | Khi lưu |
 |---|---|---|
