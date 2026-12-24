@@ -354,9 +354,10 @@ def create_app(settings=None, lan=None):
         return resp
 
     if lan is not None:
-        from web.lan import protect_dashboard
+        from web.lan import MAX_LOG_STREAMS, protect_dashboard
 
         protect_dashboard(app, lan)
+        log_stream_slots = threading.BoundedSemaphore(MAX_LOG_STREAMS)
     else:
         @app.before_request
         def password_for_changes():
@@ -395,6 +396,8 @@ def create_app(settings=None, lan=None):
 
     @app.get("/api/logs/stream")
     def api_logs_stream():
+        if lan is not None and not log_stream_slots.acquire(blocking=False):
+            return jsonify(ok=False, error="too_many_log_streams"), 503, {"Retry-After": "5"}
         # a reconnecting EventSource repeats the URL it first used, so its Last-Event-ID header wins over ?after=
         raw = request.headers.get("Last-Event-ID") or request.args.get("after", "")
         run, seq, _, _ = bot_state.log_snapshot()
@@ -426,8 +429,11 @@ def create_app(settings=None, lan=None):
                     last = event_seq
                     yield f"id: {run}:{event_seq}\ndata: " + json.dumps({"line": _redact(text)}, ensure_ascii=False) + "\n\n"
 
-        return Response(generate(last), mimetype="text/event-stream",
-                        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        response = Response(generate(last), mimetype="text/event-stream",
+                            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        if lan is not None:
+            response.call_on_close(log_stream_slots.release)
+        return response
 
     @app.get("/settings")
     def settings_page():

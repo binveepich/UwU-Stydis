@@ -13,6 +13,8 @@ LAN_NETWORKS = tuple(ipaddress.IPv4Network(cidr) for cidr in ("10.0.0.0/8", "172
 SESSION_SECONDS = 8 * 3600
 LOGIN_WINDOW_SECONDS = 30.0
 MAX_FAILED_LOGINS = 5
+SERVER_WORKERS = 8
+MAX_LOG_STREAMS = 4
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,8 @@ def make_https_server(config, port, app):
 
     adapter = BuiltinSSLAdapter(config.cert, config.key, private_key_password="")
     adapter.context.minimum_version = ssl.TLSVersion.TLSv1_2
-    server = wsgi.Server((config.host, port), app, numthreads=8, max=8, accepted_queue_size=32)
+    server = wsgi.Server((config.host, port), app, numthreads=SERVER_WORKERS, max=SERVER_WORKERS,
+                         accepted_queue_size=32)
     server.ssl_adapter = adapter
     server.max_request_header_size = 16 * 1024
     server.max_request_body_size = 32 * 1024

@@ -107,6 +107,7 @@
   var rawLogLines = [];
   var lastLevel = "INFO";
   var skipOnce = Object.create(null);
+  var logFallbackTimer = null;
   var logStream = null;
   var logLoad = 0;
   var activeLevelFilter = "ALL";
@@ -870,7 +871,11 @@
     var es = new EventSource("/api/logs/stream?after=" + encodeURIComponent(cursor || 0));
     logStream = es;
     es.onopen = function () {
-      if (es === logStream) logConnectionState("live", "live");
+      if (es === logStream) {
+        if (logFallbackTimer) clearInterval(logFallbackTimer);
+        logFallbackTimer = null;
+        logConnectionState("live", "live");
+      }
     };
 
     es.onmessage = function (ev) {
@@ -886,7 +891,14 @@
     };
 
     es.onerror = function () {
-      if (es === logStream) logConnectionState("retry", "reconnecting…");
+      if (es === logStream) {
+        logConnectionState("retry", "reconnecting…");
+        if (!logFallbackTimer) {
+          logFallbackTimer = setInterval(function () {
+            loadLines(FIRST_LINES, false).catch(function () {});
+          }, 5000);
+        }
+      }
     };
 
     es.addEventListener("reset", function () {
@@ -1149,6 +1161,8 @@
   window.addEventListener("pagehide", function () {
     if (logStream) logStream.close();
     logStream = null;
+    if (logFallbackTimer) clearInterval(logFallbackTimer);
+    logFallbackTimer = null;
   });
   window.addEventListener("pageshow", function (event) {
     if (event.persisted) startLogViewer();
