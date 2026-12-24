@@ -425,6 +425,8 @@ def create_app(settings=None, lan=None):
                 if not items:
                     yield ": keepalive\n\n"
                     continue
+                if items[0][0] > last + 1:
+                    yield "event: gap\ndata: {}\n\n"
                 for event_seq, text in items:
                     last = event_seq
                     yield f"id: {run}:{event_seq}\ndata: " + json.dumps({"line": _redact(text)}, ensure_ascii=False) + "\n\n"

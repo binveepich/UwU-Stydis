@@ -39,3 +39,42 @@ def test_browser_fallback_polling_logic():
     script = Path(__file__).with_name('test_log_fallback.js')
     result = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize('before_connect', [True, False])
+def test_sse_reports_overwritten_events(before_connect):
+    bot_state.reset()
+    client = server.create_app().test_client()
+    cursor = client.get('/api/logs').get_json()['cursor']
+
+    def burst():
+        for i in range(bot_state.LOG_BUFFER_LINES + 1):
+            bot_state.append_log(f'burst {i}')
+
+    try:
+        if before_connect:
+            burst()
+        with client.get('/api/logs/stream', query_string={'after': cursor}, buffered=False) as response:
+            frames = iter(response.response)
+            assert next(frames) == b'retry: 3000\n\n'
+            if not before_connect:
+                burst()
+            assert next(frames) == b'event: gap\ndata: {}\n\n'
+            assert b'burst 1' in next(frames)
+    finally:
+        bot_state.reset()
+
+
+def test_sse_does_not_report_gap_at_buffer_boundary():
+    bot_state.reset()
+    client = server.create_app().test_client()
+    cursor = client.get('/api/logs').get_json()['cursor']
+    try:
+        for i in range(bot_state.LOG_BUFFER_LINES):
+            bot_state.append_log(f'line {i}')
+        with client.get('/api/logs/stream', query_string={'after': cursor}, buffered=False) as response:
+            frames = iter(response.response)
+            next(frames)
+            assert b'line 0' in next(frames)
+    finally:
+        bot_state.reset()

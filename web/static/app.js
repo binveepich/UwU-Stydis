@@ -109,6 +109,7 @@
   var skipOnce = Object.create(null);
   var logFallbackTimer = null;
   var logFallbackPending = false;
+  var logFallbackController = null;
   var logCursor = "";
   var logStream = null;
   var logLoad = 0;
@@ -809,9 +810,9 @@
     skipOnce = Object.create(null);
   }
 
-  function loadLines(count, replace) {
+  function loadLines(count, replace, signal) {
     var load = ++logLoad;
-    return fetch("/api/logs?lines=" + count, { cache: "no-store" })
+    return fetch("/api/logs?lines=" + count, { cache: "no-store", signal: signal })
       .then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
@@ -861,6 +862,11 @@
       conn.setAttribute("data-state", state);
       safeSetText(conn.querySelector(".conn-label") || conn, label);
     }
+  }
+
+  function showLogGapWarning() {
+    var warning = $("log-gap-warning");
+    if (warning) warning.hidden = false;
   }
 
   function startLogViewer() {
@@ -913,19 +919,29 @@
       logConnectionState("retry", "reloading…");
       startLogViewer();
     });
+    es.addEventListener("gap", function () {
+      if (es === logStream) showLogGapWarning();
+    });
   }
 
   function pollLogFallback() {
     if (logFallbackPending) return;
+    logFallbackPending = true;
+    var controller = new AbortController();
+    logFallbackController = controller;
+    var timeout = setTimeout(function () { controller.abort(); }, 5000);
+    function finish() {
+      clearTimeout(timeout);
+      if (logFallbackController === controller) logFallbackController = null;
+      logFallbackPending = false;
+    }
     if (!logCursor) {
-      logFallbackPending = true;
-      loadLines(FIRST_LINES, false).catch(function () {}).finally(function () { logFallbackPending = false; });
+      loadLines(FIRST_LINES, false, controller.signal).catch(function () {}).finally(finish);
       return;
     }
     var cursor = logCursor;
     var stream = logStream;
-    logFallbackPending = true;
-    fetch("/api/logs/changes?after=" + encodeURIComponent(cursor), { cache: "no-store" })
+    fetch("/api/logs/changes?after=" + encodeURIComponent(cursor), { cache: "no-store", signal: controller.signal })
       .then(function (response) {
         if (!response.ok) throw new Error("HTTP " + response.status);
         return response.json();
@@ -933,16 +949,16 @@
       .then(function (doc) {
         if (stream !== logStream || cursor !== logCursor || !logFallbackTimer) return;
         if (doc.reset) {
-          return loadLines(Math.min(MAX_ROWS, Math.max(FIRST_LINES, rowsBox ? rowsBox.children.length : 0)), true)
+          return loadLines(Math.min(MAX_ROWS, Math.max(FIRST_LINES, rowsBox ? rowsBox.children.length : 0)), true, controller.signal)
             .then(function () { addLines(["[Log history restarted; reloaded the latest lines.]"]); });
         }
-        if (doc.gap) addLines(["[Some log lines were missed while the connection was unavailable.]"]);
+        if (doc.gap) showLogGapWarning();
         addLines(doc.lines);
         logCursor = doc.cursor;
         openStream(logCursor);
       })
       .catch(function () {})
-      .finally(function () { logFallbackPending = false; });
+      .finally(finish);
   }
 
   function setAutoScroll(on) {
@@ -1196,6 +1212,7 @@
     logStream = null;
     if (logFallbackTimer) clearInterval(logFallbackTimer);
     logFallbackTimer = null;
+    if (logFallbackController) logFallbackController.abort();
   });
   window.addEventListener("pageshow", function (event) {
     if (event.persisted) startLogViewer();
