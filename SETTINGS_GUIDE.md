@@ -302,8 +302,8 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 
 ## 18. Kênh DM với bot OwO (không còn là key trong `settings.json`)
 
-- `owo_dm_channel` đã bỏ. Bot tự tìm kênh DM với bot OwO theo thứ tự: (1) `data/dm_channels.json`, mục của tài khoản này (đọc trước khi READY); (2) READY: giá trị từ READY luôn thắng và được ghi lại vào file; (3) `954287617363546142` chỉ dùng khi chưa biết gì.
-- Log khi khởi động: `DM channel: <id> (cached)`, `DM channel: 954287617363546142 (default, waiting for READY)`; khi READY đưa giá trị: `DM channel: <id> (READY)`.
+- `owo_dm_channel` đã bỏ. Bot tự tìm kênh DM với bot OwO theo thứ tự: (1) `data/dm_channels.json`, mục của tài khoản này (đọc trước khi READY); (2) READY: giá trị từ READY luôn thắng và được ghi lại vào file. Khi chưa biết kênh DM, bot chỉ theo dõi kênh farm cho đến khi Discord gửi thông tin kênh.
+- Log khi khởi động: `DM channel: <id> (cached)`, `DM channel: unknown (waiting for READY)`; khi READY đưa giá trị: `DM channel: <id> (READY)`.
 - `data/dm_channels.json` có dạng `{"<ID tài khoản>": "<ID kênh DM>"}`; không cần sửa tay.
 
 ## 19. Chạy bằng `run.bat` và mã thoát

@@ -8,7 +8,7 @@ p04 - the DM channel is no longer a setting. Where it comes from, in this order:
   1. data/dm_channels.json  {"<account id>": "<DM channel id>"}, read at start-up, before READY (the account id comes
      from the token check, or from the token itself);
   2. READY (the private channels of the gateway data): it always wins and is written back to the file;
-  3. DM_FALLBACK, the old default: only while neither 1 nor 2 knows the channel.
+  3. while neither 1 nor 2 knows it, there is none: only the spam channel is watched until READY or CHANNEL_CREATE.
 """
 import base64
 import json
@@ -21,7 +21,6 @@ log = get_logger("channels")
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DM_CACHE_PATH = os.path.join(BASE_DIR, "data", "dm_channels.json")
-DM_FALLBACK = "954287617363546142"      # used only when neither the cache file nor READY knows the DM channel
 _DM_CACHE_LOCK = threading.RLock()
 
 # events whose payload carries d.channel_id: dropped when the channel is not watched
@@ -109,7 +108,7 @@ class ChannelWatch:
         self.user_id = str(user_id) if user_id else None
         self.cache_path = cache_path or DM_CACHE_PATH
         self.dm = None
-        self.dm_source = None           # "given" | "cached" | "default" | "READY"
+        self.dm_source = None           # "given" | "cached" | "waiting" | "READY" | "CHANNEL_CREATE"
         explicit = str(dm_channel).strip() if dm_channel is not None else ""
         if explicit and explicit.lower() != "auto":
             self.dm, self.dm_source = explicit, "given"
@@ -119,8 +118,8 @@ class ChannelWatch:
                 self.dm, self.dm_source = cached, "cached"
                 log.info("DM channel: %s (cached)", cached)
             else:
-                self.dm, self.dm_source = DM_FALLBACK, "default"
-                log.info("DM channel: %s (default, waiting for READY)", DM_FALLBACK)
+                self.dm_source = "waiting"
+                log.info("DM channel: unknown (waiting for READY)")
         self.dropped = 0           # events of other channels dropped before parsing
         self.dropped_noise = 0
         self.passed = 0
@@ -161,7 +160,7 @@ class ChannelWatch:
         return None
 
     def _adopt(self, found, source):
-        """A DM channel from the gateway data replaces the cached / default one and goes to the cache file."""
+        """A DM channel from the gateway data replaces the cached one, or fills in an unknown one, and goes to the cache file."""
         old = self.dm
         if found != old:
             log.info("DM channel: %s (%s)", found, source)
