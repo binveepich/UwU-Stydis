@@ -87,6 +87,7 @@ class OwOBot:
             on_fatal=self.request_stop,
         )
         self.sender.on_sent = self._on_sent
+        self.sender.on_settled = self._on_settled
         self.replies = ReplyWaiter(
             config.OwOID, self.watch, client=self.discord_bot, default_channel=config.channel,
             should_stop=self.should_stop, sent_ids=self.sender.sent_ids,
@@ -220,6 +221,16 @@ class OwOBot:
             cli("cash").warn("low cowoncy: %s" % format(cur, ","))
         elif not low:
             self._cowoncy_low_logged = False
+
+    def _on_settled(self, ticket, result):
+        bot_state.update("command_timing", {
+            "kind": ticket.kind,
+            "queue_seconds": round(result.queue_wait, 2),
+            "request_seconds": round(result.request_seconds, 2),
+            "retry_seconds": round(result.retry_seconds, 2),
+            "reply_seconds": round(result.reply_wait, 2),
+            "attempts": result.attempts,
+        })
 
     def _on_sent(self, ticket, result):
         if self.state is not None:

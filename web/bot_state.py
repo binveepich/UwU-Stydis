@@ -45,11 +45,13 @@ DEFAULTS = {
     "gems_active": [],
     "gems_wanted": [],
     "captcha_last_event": None,   # {"event": "detected" | "resolved" | "failed", "at": epoch}
-    "autostop_minutes": 0,
+    "autostop_seconds": 0,
+    "command_timing": None,
     "autostop_deadline": 0.0,     # epoch
     "channel_id": None,
     "prefix": None,
     "info": [],                   # [(label, value)] of the CLI info block
+    "log_file_end": None,         # byte offset associated with the current log cursor
     "log_file": None,             # full path of this run's log file
     "version": None,
     "dashboard_port": None,
@@ -172,11 +174,12 @@ def idle_seconds(now=None):
 
 
 # ---- log lines (fed by core.log's dashboard handler, read by /api/logs and the SSE stream) ---------------------
-def append_log(text):
+def append_log(text, file_end=None):
     global _seq
     with _cond:
         _seq += 1
         _log.append((_seq, text))
+        _state["log_file_end"] = file_end
         _cond.notify_all()
         return _seq
 
@@ -186,6 +189,18 @@ def log_snapshot(n=0):
     with _lock:
         tail = [text for _, text in list(_log)[-n:]] if n > 0 else []
         return _log_run, _seq, len(_log), tail
+
+
+def log_file_snapshot(n):
+    with _lock:
+        return (*log_snapshot(n), _state["log_file"], _state["log_file_end"])
+
+
+def close_log_streams():
+    global _log_run
+    with _cond:
+        _log_run = uuid4().hex
+        _cond.notify_all()
 
 
 def wait_for_log(run, seq, timeout=15.0):

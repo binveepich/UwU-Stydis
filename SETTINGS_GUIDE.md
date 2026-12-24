@@ -16,7 +16,7 @@
 | `channel` | ID kênh "spam" nơi bot gõ lệnh OwO. Phải là số. | chuỗi số | `""` | ID kênh (bật Developer Mode, chuột phải kênh, Copy Channel ID) | `"123456789012345678"` | `data/config.py:255`, `main.py:338`, `core/bot.py:82` | đang dùng |
 | `daily` | Bật/tắt `owo daily`. Thời điểm lần sau được lưu ở `data/state.json`. | chuỗi | `"YES"` | `"YES"` / `"NO"` | `"YES"` | `data/config.py:259`, `modules/daily.py:43` | đang dùng |
 | `log_level` | Mức chi tiết của file log của lần chạy này (`logs/bot_NGÀY_GIỜ.log`, xem mục 12). | chuỗi | `"INFO"` | `"DEBUG"`, `"INFO"`, `"WARNING"`, `"ERROR"` | `"DEBUG"` | `data/config.py:263`, `main.py:292` | đang dùng |
-| `auto_stop_minutes` | Tự dừng bot sau N phút (`0` = không tự dừng). Tham số dòng lệnh `--max-runtime <phút>` thắng giá trị này. | số | `0` | `>= 0` | `30` | `data/config.py:270`, `main.py:123`, `main.py:350` | đang dùng |
+| `auto_stop_seconds` | Tự dừng bot sau N giây (`0` = không tự dừng). Tham số dòng lệnh `--max-runtime-seconds <giây>` thắng giá trị này. | số | `0` | `>= 0` | `1800` | `data/config.py:270`, `main.py:123`, `main.py:350` | đang dùng |
 | `reply_timeout_seconds` | Số giây bot chờ câu trả lời của OwO cho **mỗi** lệnh (mục 17). Hết giờ: log `WARN send reply timeout (10s) for hunt (1/3)`, lệnh được tính là không có trả lời và **không** được gửi lại. Tối thiểu 1. Thiếu key thì bot tự thêm với giá trị mặc định. (p11: key này được đưa lại; p09 đã đổi nó thành hằng số.) | số | `10` | `>= 1` | `10` | `data/config.py:23`, `data/config.py:532`, `core/bot.py:119`, `core/transport.py:601` | đang dùng |
 | `command_prefix` | Tiền tố lệnh OwO, **gồm cả dấu phân cách**. Mặc định `"owo "` (có dấu cách). Nếu server dùng prefix khác (`owo prefix <mới>`), đổi ở đây. Ví dụ prefix `"o"` → lệnh thành `oh`, `ob`, `opray`, `odaily`, `ouse 070`, `ocash`, `olootbox all`, `ows`; prefix `"uwu "` → `uwu h`, `uwu b`... Dòng chat exp (`owo`, `uwu`, câu trích dẫn) là tin nhắn thường, **không** dùng tiền tố. Câu trả lời của OwO không phụ thuộc tiền tố. Log lúc khởi động: `command prefix: "o" (short: oh, ob, opray, odaily...)`. | chuỗi | `"owo "` | chuỗi ngắn (tối đa 12 ký tự), không bắt đầu bằng khoảng trắng | `"o"` | `data/config.py:308`, `core/commands.py:25`, `main.py:294`, `web/bot_state.py:165` | đang dùng |
 | `use_short_commands` | Gửi `owo h` (săn) và `owo b` (chiến đấu) thay cho `owo hunt` / `owo battle`. Đây là hai dạng rút gọn OwO-Dusk dùng (`misc.json`, alias.hunt.shortform / alias.battle.shortform). `false` = gửi tên đầy đủ. Các lệnh khác không có dạng rút gọn trong Dusk nên giữ nguyên. | boolean | `true` | `true` / `false` | `true` | `data/config.py:314`, `modules/hunt.py:55`, `main.py:295`, `core/commands.py` | đang dùng |
@@ -44,7 +44,7 @@
 
 | Key | Ý nghĩa | Kiểu | Mặc định | Giá trị cho phép | Ví dụ | Code đọc | Trạng thái |
 |---|---|---|---|---|---|---|---|
-| `pray` | Khối `owo pray`. | đối tượng | `{"enabled": "YES"}` | | | `data/config.py:297` | đang dùng |
+| `pray` | Khối Pray / Curse. | đối tượng | `{"enabled": "YES", "action": "pray"}` | | | `data/config.py:297` | đang dùng |
 | `pray.enabled` | Bật/tắt tác vụ Pray / Curse. Đổi tên từ `pm`. | chuỗi | `"YES"` | `"YES"` / `"NO"` | `"YES"` | `data/config.py:297`, `modules/pray.py:26`, `core/events.py:95` | đang dùng |
 
 Chọn `pray.action` là `"pray"` hoặc `"curse"`. Hai lệnh dùng chung bộ đếm cooldown, kể cả khi đổi lựa chọn trong lúc chạy.
@@ -58,6 +58,8 @@ Chọn `pray.action` là `"pray"` hoặc `"curse"`. Hai lệnh dùng chung bộ 
 | `cooldowns.pray_curse_seconds` | 300 giây |
 
 Có thể đặt giá trị cao hơn, kể cả số thập phân. Lưu trong **Settings** hoặc sửa `settings.json` rồi khởi động lại. Dashboard từ chối giá trị dưới sàn. Nếu nhập trực tiếp giá trị không hợp lệ, ứng dụng dùng ngưỡng mặc định và ghi cảnh báo. Hunt và Battle có lịch độc lập. Cooldown bắt đầu khi bộ gửi gọi HTTP. Phản hồi của máy chủ, giới hạn gửi và trạng thái tạm dừng có thể kéo dài lần chờ.
+
+Khi đọc cấu hình cũ, ứng dụng tự đổi `auto_stop_minutes`, `deep_sleep.work_minutes` và `deep_sleep.sleep_minutes` sang khóa tính bằng giây. Nếu đã có cả hai khóa, giá trị tính bằng giây được ưu tiên. CLI cũ `--max-runtime <phút>` vẫn được đọc và chuyển sang giây.
 
 Stydis lưu lần gửi gần nhất của Hunt, Battle và nhóm Pray / Curse cùng thời gian chờ do máy chủ trả về trong `data/state.json`. Sau khi khởi động lại, thời gian đã trôi qua được trừ khỏi khoảng chờ. Nếu bạn vừa đổi cooldown, giá trị mới được tính từ lần gửi gần nhất. Pray / Curse dùng chung mốc này và chỉ chờ số giây còn lại. Khi tiến trình bị ngắt giữa một lần gửi và chưa rõ kết quả, lần khởi động kế tiếp tính một khoảng cooldown đầy đủ cho lệnh đó.
 
@@ -133,16 +135,16 @@ Prompt 06 chỉ đổi cách hiển thị, **không thêm key nào** vào `setti
 
 | Key | Ý nghĩa | Kiểu | Mặc định | Giá trị cho phép | Ví dụ | Code đọc | Trạng thái |
 |---|---|---|---|---|---|---|---|
-| `deep_sleep` | Khối ngủ sâu: một khoảng làm việc dài, rồi một lần ngủ dài, lặp lại. Trong lúc ngủ sâu không gửi lệnh nào; kết nối gateway (heartbeat) vẫn chạy. | đối tượng | `{"enabled": false, "work_minutes": [60, 180], "sleep_minutes": [50, 120], "max_cycles": 0}` | | | `data/config.py:318`, `data/config.py:363`, `core/scheduler.py:120` | đang dùng |
+| `deep_sleep` | Khối ngủ sâu: một khoảng làm việc dài, rồi một lần ngủ dài, lặp lại. Trong lúc ngủ sâu không gửi lệnh nào; kết nối gateway (heartbeat) vẫn chạy. | đối tượng | `{"enabled": false, "work_seconds": [3600, 10800], "sleep_seconds": [3000, 7200], "max_cycles": 0}` | | | `data/config.py:318`, `data/config.py:363`, `core/scheduler.py:120` | đang dùng |
 | `deep_sleep.enabled` | Bật/tắt ngủ sâu. `false` = không bao giờ ngủ sâu. | boolean | `false` | `true` / `false` | `false` | `data/config.py:376`, `core/scheduler.py:122` | đang dùng |
-| `deep_sleep.work_minutes` | Độ dài ngẫu nhiên của mỗi khoảng làm việc: `[nhỏ nhất, lớn nhất]` (phút). | danh sách 2 số | `[60, 180]` | `0 < nhỏ <= lớn` | `[60, 180]` | `data/config.py:369`, `core/scheduler.py:123` | đang dùng |
-| `deep_sleep.sleep_minutes` | Độ dài ngẫu nhiên của mỗi lần ngủ sâu: `[nhỏ nhất, lớn nhất]` (phút). | danh sách 2 số | `[50, 120]` | `0 < nhỏ <= lớn` | `[50, 120]` | `data/config.py:370`, `core/scheduler.py:124` | đang dùng |
+| `deep_sleep.work_seconds` | Độ dài ngẫu nhiên của mỗi khoảng làm việc: `[nhỏ nhất, lớn nhất]` (giây). | danh sách 2 số | `[3600, 10800]` | `0 < nhỏ <= lớn` | `[3600, 10800]` | `data/config.py:369`, `core/scheduler.py:123` | đang dùng |
+| `deep_sleep.sleep_seconds` | Độ dài ngẫu nhiên của mỗi lần ngủ sâu: `[nhỏ nhất, lớn nhất]` (giây). | danh sách 2 số | `[3000, 7200]` | `0 < nhỏ <= lớn` | `[3000, 7200]` | `data/config.py:370`, `core/scheduler.py:124` | đang dùng |
 | `deep_sleep.max_cycles` | Sau N chu kỳ (làm việc + ngủ) hoàn tất thì bot tự dừng, mã thoát 0. `0` = không giới hạn. | số nguyên | `0` | `>= 0` | `0` | `data/config.py:374`, `core/scheduler.py:125` | đang dùng |
 
-- Chu kỳ: làm việc `deep_sleep.work_minutes` (ngẫu nhiên) → ngủ sâu `deep_sleep.sleep_minutes` (ngẫu nhiên) → làm việc lại. Khi bắt đầu ngủ sâu, scheduler và sender bị tạm dừng: không gửi lệnh nào. Kết nối gateway và heartbeat vẫn chạy.
+- Chu kỳ: làm việc `deep_sleep.work_seconds` (ngẫu nhiên) → ngủ sâu `deep_sleep.sleep_seconds` (ngẫu nhiên) → làm việc lại. Khi bắt đầu ngủ sâu, scheduler và sender bị tạm dừng: không gửi lệnh nào. Kết nối gateway và heartbeat vẫn chạy.
 - Ngủ ngắn (`sleep.enabled`, `sleep.active_seconds`, `sleep.break_seconds`) vẫn xảy ra trong mỗi khoảng làm việc.
 - `deep_sleep.max_cycles` = N: sau khi N chu kỳ (làm việc + ngủ) hoàn tất, bot tự dừng với mã thoát 0. Lần ngủ sâu thứ N vẫn được thực hiện trước khi dừng.
-- `--max-runtime` / `auto_stop_minutes` thắng: nếu hết giờ trong lúc ngủ sâu thì bot thoát ngay.
+- `--max-runtime-seconds` / `auto_stop_seconds` thắng: nếu hết giờ trong lúc ngủ sâu thì bot thoát ngay.
 - Dòng trạng thái 5 phút: `cycle 2/5 | work 43m left` (đang làm việc) hoặc `deep sleep 72m left` (đang ngủ sâu).
 - Log: `deep sleep: working 87m done, sleeping 72m until 14:23`, rồi `deep sleep: resuming`.
 
@@ -150,15 +152,15 @@ Prompt 06 chỉ đổi cách hiển thị, **không thêm key nào** vào `setti
 
 Khối `dashboard` cấu hình dashboard cục bộ. Khối `log` cấu hình số tệp log cũ được giữ.
 
-Key `dashboard.ip` được giữ để đọc cấu hình cũ. Ứng dụng hiện dùng địa chỉ loopback.
+Key `dashboard.ip` được giữ để đọc cấu hình cũ. Ứng dụng mặc định dùng địa chỉ loopback.
 
 | Key | Ý nghĩa | Kiểu | Mặc định | Giá trị cho phép | Ví dụ | Code đọc | Trạng thái |
 |---|---|---|---|---|---|---|---|
-| `dashboard` | Khối chứa ba key bên dưới. | đối tượng | `{"enabled": true, "port": 7270, "ip": ""}` | | | `data/config.py:319`, `data/config.py:343` | đang dùng |
-| `dashboard.enabled` | Bật dashboard chỉ trên máy đang chạy ứng dụng. | boolean | `true` | `true` / `false` | `true` | `main.py` | đang dùng |
-| `dashboard.port` | Cổng TCP trên `127.0.0.1`. | số nguyên | `7270` | `1` đến `65535` | `7270` | `web/server.py` | đang dùng |
-| `dashboard.ip` | Nhãn địa chỉ ở bản cũ. Launcher hiện mở dashboard trên `127.0.0.1`. | chuỗi | `""` | IPv4 hoặc rỗng | `""` | `data/config.py` | tương thích |
-| `dashboard.password` | Mật khẩu của dashboard (p17, tùy chọn). **Trống hoặc không có key** = không đặt mật khẩu: dashboard chạy như trước. Khi đã đặt: mọi yêu cầu **thay đổi** cài đặt (`POST /api/settings`, nút Save và Reset Section trên trang cài đặt) phải gửi header `X-Dashboard-Password` đúng mật khẩu; thiếu hoặc sai thì bot trả 401, trang hiện ô nhập mật khẩu và giữ nguyên các thay đổi chưa lưu. Các trang và API chỉ đọc (`GET`) vẫn mở cho mọi máy trong LAN. Key này không có mặc định trong `NEW_KEY_DEFAULTS`, nên bot không tự thêm vào file. Không sửa được từ dashboard (mục 23); đổi bằng cách sửa `settings.json` rồi khởi động lại bot. Mật khẩu không bao giờ được ghi vào log (được che như token). | chuỗi | `""` (trống = tắt) | chuỗi bất kỳ; nên dài ít nhất 8 ký tự (ngắn hơn thì có cảnh báo khi khởi động) | `"<MAT_KHAU_CUA_BAN>"` | `web/server.py:57` (`_configured_password`), `web/server.py:61` (`_check_password`), `web/server.py:334` (chặn `POST`), `main.py:207` (cảnh báo khi khởi động), `core/log.py:71` (che trong log), `data/config.py:131` (không sửa được từ dashboard) | đang dùng |
+| `dashboard` | Khối chứa cấu hình dashboard. | đối tượng | `{"enabled": true, "port": 7270, "ip": ""}` | | | `data/config.py:319`, `data/config.py:343` | đang dùng |
+| `dashboard.enabled` | Bật dashboard trên máy đang chạy ứng dụng. Chế độ LAN là tùy chọn. | boolean | `true` | `true` / `false` | `true` | `main.py` | đang dùng |
+| `dashboard.port` | Cổng TCP của dashboard. | số nguyên | `7270` | `1` đến `65535` | `7270` | `web/server.py` | đang dùng |
+| `dashboard.ip` | Nhãn địa chỉ ở bản cũ. Chế độ LAN dùng `dashboard.lan_host`. | chuỗi | `""` | IPv4 hoặc rỗng | `""` | `data/config.py` | tương thích |
+| `dashboard.password` | Mật khẩu của dashboard (p17, tùy chọn). **Trống hoặc không có key** = không đặt mật khẩu: dashboard chạy như trước. Khi đã đặt: mọi yêu cầu **thay đổi** cài đặt (`POST /api/settings`, nút Save và Reset Section trên trang cài đặt) phải gửi header `X-Dashboard-Password` đúng mật khẩu; thiếu hoặc sai thì bot trả 401, trang hiện ô nhập mật khẩu và giữ nguyên các thay đổi chưa lưu. Trong chế độ mặc định, chỉ máy đang chạy ứng dụng đọc được trang và API. Khi bật LAN, mọi trang và API yêu cầu đăng nhập. Key này không có mặc định trong `NEW_KEY_DEFAULTS`, nên bot không tự thêm vào file. Không sửa được từ dashboard (mục 23); đổi bằng cách sửa `settings.json` rồi khởi động lại bot. Mật khẩu không bao giờ được ghi vào log (được che như token). | chuỗi | `""` (trống = tắt) | chuỗi bất kỳ; nên dài ít nhất 8 ký tự (ngắn hơn thì có cảnh báo khi khởi động) | `"<MAT_KHAU_CUA_BAN>"` | `web/server.py:57` (`_configured_password`), `web/server.py:61` (`_check_password`), `web/server.py:334` (chặn `POST`), `main.py:207` (cảnh báo khi khởi động), `core/log.py:71` (che trong log), `data/config.py:131` (không sửa được từ dashboard) | đang dùng |
 | `log` | Khối chứa key bên dưới. | đối tượng | `{"max_files": 20}` | | | `data/config.py:353` | đang dùng |
 | `log.max_files` | Số file log của các lần chạy được giữ lại trong `logs/`. Khi khởi động, nếu nhiều hơn số này thì xóa file CŨ NHẤT (so theo thời gian ghi trong TÊN file, không theo ngày sửa file). File của lần chạy hiện tại không bao giờ bị xóa. `0` = giữ tất cả, không xóa gì. | số nguyên | `20` | `>= 0` | `20` | `data/config.py:353`, `main.py:289`, `core/log.py:157` | đang dùng |
 
@@ -171,7 +173,7 @@ Ví dụ trong `settings.json`:
 }
 ```
 
-### Mật khẩu dashboard (p17)
+### Mật khẩu dashboard trên loopback
 
 - Không đặt `dashboard.password` (hoặc để trống) thì không có mật khẩu, và hành vi như các bản trước.
 - Khi đã đặt, chỉ các lần **lưu hoặc khôi phục** cài đặt cần mật khẩu. Trang cài đặt tự hỏi mật khẩu khi bị từ chối (401), rồi nhớ mật khẩu cho đến khi đóng trình duyệt. Mật khẩu không được hỏi bằng hộp thoại của trình duyệt.
@@ -183,6 +185,12 @@ Ví dụ trong `settings.json`:
 - Khi khởi động bot in: `sys dashboard: no password set, ...` (cảnh báo) nếu chưa đặt; `sys dashboard: settings changes require password` nếu đã đặt; và một cảnh báo nữa nếu mật khẩu ngắn hơn 8 ký tự. Mật khẩu không xuất hiện trong dòng nào.
 - Mật khẩu ngắn (dưới 6 ký tự) vẫn bị che trong log. Nếu rất ngắn, ví dụ 1 ký tự, mọi chỗ có ký tự đó trong log sẽ thành `<redacted>`.
 - Đổi mật khẩu: sửa `settings.json` rồi khởi động lại bot. Mật khẩu mới chỉ được che trong log sau khi khởi động lại.
+
+### Bật dashboard qua LAN
+
+Trong `settings.json`, đặt `dashboard.lan_enabled` thành `true` và `dashboard.lan_host` thành IPv4 riêng của máy chạy Stydis. Đặt `dashboard.password` dài ít nhất 12 ký tự. Trỏ `dashboard.tls_cert` và `dashboard.tls_key` tới tệp PEM chứng chỉ và khóa riêng. Chứng chỉ cần chứa địa chỉ IP đó trong Subject Alternative Name và được thiết bị truy cập tin cậy. Có thể để tệp TLS trong thư mục `config/` đã được Git bỏ qua.
+
+Sau khi khởi động lại, mở địa chỉ HTTPS hiển thị trong console. Chế độ này yêu cầu đăng nhập cho trang, API và luồng log. Phiên hết hạn sau 8 giờ. Nếu cấu hình TLS hoặc địa chỉ LAN không dùng được, ứng dụng ghi cảnh báo và thử mở dashboard trên loopback. [Cấu hình phiên Flask](https://flask.palletsprojects.com/en/stable/config/#SESSION_COOKIE_SECURE) · [Máy chủ HTTPS Cheroot](https://cheroot.cherrypy.dev/en/latest/pkg/cheroot.ssl.builtin/)
 
 ### Dashboard
 
@@ -216,20 +224,21 @@ Chỉ là mẫu với giá trị giả; thay bằng giá trị của bạn:
     "channel": "123456789012345678",
     "daily": "YES",
     "log_level": "INFO",
-    "auto_stop_minutes": 0,
+    "auto_stop_seconds": 0,
+    "cooldowns": { "hunt_seconds": 15, "battle_seconds": 15, "pray_curse_seconds": 300 },
     "command_prefix": "owo ",
     "use_short_commands": true,
     "boss": true,
     "boss_join_chance_percent": 80,
     "gems": { "enabled": "YES", "kinds": ["hunt", "empower", "lucky"], "tier_order": "highest", "special_enabled": false },
     "weapons": { "enabled": "NO" },
-    "pray": { "enabled": "YES" },
+    "pray": { "enabled": "YES", "action": "pray" },
     "sleep": { "enabled": "YES", "active_seconds": [420, 1140], "break_seconds": [222, 999] },
     "chat_exp": { "enabled": "YES", "types": ["owo", "uwu", "quote"], "interval_seconds": [30, 90], "quote_source": "auto" },
     "webhook": { "url": "", "events": { "captcha": true, "lootbox": true, "crate": true, "boss": true, "rare_gem": true, "low_cowoncy": true, "error": true, "start_stop": true } },
     "sell": { "enable": "YES", "types": "all" },
     "cli": { "verbose": false, "color": true },
-    "deep_sleep": { "enabled": false, "work_minutes": [60, 180], "sleep_minutes": [50, 120], "max_cycles": 0 },
+    "deep_sleep": { "enabled": false, "work_seconds": [3600, 10800], "sleep_seconds": [3000, 7200], "max_cycles": 0 },
     "dashboard": { "enabled": true, "port": 7270, "ip": "" },
     "log": { "max_files": 20 }
 }
@@ -279,7 +288,7 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 
 ## 16. Tham số dòng lệnh
 
-- `python main.py --max-runtime 30` : tự dừng sau 30 phút (thắng `auto_stop_minutes`). Bot ghi `autoStop: reached 30 min, stopping`, dừng scheduler, sender và gateway rồi thoát với mã 0 trong vòng 10 giây (nếu chưa thoát được thì bị buộc thoát).
+- `python main.py --max-runtime-seconds 1800` : tự dừng sau 1800 giây (thắng `auto_stop_seconds`). Bot ghi `autoStop: reached 1800 s, stopping`, dừng scheduler, sender và gateway rồi thoát với mã 0 trong vòng 10 giây (nếu chưa thoát được thì bị buộc thoát).
 
 ## 17. Bot chờ câu trả lời của OwO (cổng trả lời)
 
@@ -299,7 +308,7 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 
 ## 19. Chạy bằng `run.bat` và mã thoát
 
-- Nên khởi động bằng `run.bat` (đặt trong thư mục dự án; truyền tham số được, ví dụ `run.bat --max-runtime 30`). Nó chạy `python main.py` và xử lý mã thoát:
+- Nên khởi động bằng `run.bat` (đặt trong thư mục dự án; truyền tham số được, ví dụ `run.bat --max-runtime-seconds 1800`). Nó chạy `python main.py` và xử lý mã thoát:
 
 | Mã thoát | Ý nghĩa | `run.bat` làm gì |
 |---|---|---|
@@ -363,7 +372,7 @@ Chưa hiển thị: độ hiếm và số cowoncy nhận được của hộp, v
 
 ## 23. Trang cài đặt trên dashboard (p13)
 
-Mở dashboard (`http://<IP máy chạy bot>:7270`) rồi bấm nút bánh răng `⚙` ở góc trên, hoặc mở trực tiếp `/settings`. Trang hiện mọi key mà dashboard được phép sửa, nhóm theo mục. Mỗi key có nhãn, tên key, mô tả và ô nhập đúng kiểu (công tắc, số, chữ, danh sách chọn, hoặc danh sách cách nhau bằng dấu phẩy).
+Mở dashboard (`http://127.0.0.1:7270` hoặc địa chỉ HTTPS đã cấu hình) rồi bấm nút bánh răng `⚙` ở góc trên, hoặc mở trực tiếp `/settings`. Trang hiện mọi key mà dashboard được phép sửa, nhóm theo mục. Mỗi key có nhãn, tên key, mô tả và ô nhập đúng kiểu (công tắc, số, chữ, danh sách chọn, hoặc danh sách cách nhau bằng dấu phẩy).
 
 - **Lưu**: trang không tự lưu. Sửa xong bấm **Save**. Ô nào sai (ngoài khoảng, sai kiểu) được báo ngay dưới ô đó và không có gì được ghi.
 - **Khôi phục mặc định**: nút "Reset to defaults" của mục lưu ngay giá trị mặc định của mục đó.
@@ -378,15 +387,16 @@ Mở dashboard (`http://<IP máy chạy bot>:7270`) rồi bấm nút bánh răng
 | General | `use_short_commands`, `daily` | ngay (đọc lại mỗi lần dùng) |
 | Sleep | `sleep.enabled`, `sleep.active_seconds`, `sleep.break_seconds` | ngay (lịch ngủ tính lại; khoảng mới dùng từ cửa sổ kế tiếp) |
 | Sell | `sell.enable`, `sell.types` | ngay (đọc lại mỗi lần dùng) |
-| Pray | `pray.enabled` | ngay (đọc lại mỗi lần dùng) |
+| Pray / Curse | `pray.enabled`, `pray.action` | ngay (đọc mỗi lần dùng) |
+| Cooldowns | `cooldowns.hunt_seconds`, `cooldowns.battle_seconds`, `cooldowns.pray_curse_seconds` | sau khi khởi động lại |
 | Webhook | `webhook.events.*` (8 công tắc) | ngay (đọc lại mỗi lần gửi) |
-| General | `auto_stop_minutes` | sau khi khởi động lại |
+| General | `auto_stop_seconds` | sau khi khởi động lại |
 | Deep Sleep, Gems, Weapons, Chat Experience, Boss | mọi key | sau khi khởi động lại (bot đọc các giá trị này một lần khi khởi động) |
 | Dashboard, Log, CLI | mọi key | sau khi khởi động lại |
 
 **Không sửa được từ dashboard**, chỉ trong `settings.json`: `token`, `channel`, mọi key `captcha.*`, `webhook.url` (cùng `webhook.link`), `dashboard.password` (p17, mục 12). Đó là bí mật hoặc id quan trọng: POST các key này bị từ chối với 400 và không ghi gì. `GET /api/settings` không bao giờ trả chúng.
 
-**Bảo mật.** Dashboard chỉ lắng nghe trên `127.0.0.1`. Đặt `dashboard.password` nếu muốn yêu cầu mật khẩu khi ghi cấu hình trên máy này.
+**Bảo mật.** Mặc định dashboard lắng nghe trên `127.0.0.1`. Chế độ LAN yêu cầu HTTPS và đăng nhập.
 
 **Danh sách đầy đủ** (`CONFIG_SCHEMA` trong `data/config.py`): General (6), Sleep (3), Deep Sleep (4), Gems (4), Weapons (2), Pray (1), Sell (2), Chat Experience (4), Boss (2), Dashboard (3), Log (1), CLI (2), Webhook (8). Giới hạn số và danh sách chọn nằm trong cùng schema; trang và API dùng chung một bộ kiểm tra.
 

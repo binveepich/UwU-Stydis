@@ -89,7 +89,8 @@
 
     // Explicit Restart-Only keys
     if (
-      k === "auto_stop_minutes" ||
+      k === "auto_stop_seconds" ||
+      k.indexOf("cooldowns.") === 0 ||
       k.indexOf("cli.") === 0 ||
       k.indexOf("deep_sleep.") === 0 ||
       k.indexOf("dashboard.") === 0 ||
@@ -639,6 +640,10 @@
         );
       })
       .then(function (res) {
+        if (res.status === 401 && res.body.login_required) {
+          window.location.assign("/login");
+          return null;
+        }
         if (res.status === 401) {
           // p17: a password is set and missing or wrong: ask for it, then repeat this save (nothing is lost)
           var wasSent = dashPassword !== "";
@@ -660,6 +665,7 @@
             }
           });
 
+          if (window.StydisApp) window.StydisApp.poll();
           return load();
         }
 

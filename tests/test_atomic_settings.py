@@ -113,6 +113,23 @@ def test_w4_vietnamese_text_round_trips_through_dashboard_write(settings_path):
     assert not os.path.exists(settings_path + ".tmp")
 
 
+def test_migrate_legacy_minutes_to_seconds_once_without_overwriting_new_values(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "token": "", "channel": "", "auto_stop_minutes": 2.5,
+        "deep_sleep": {"work_minutes": [1, 2], "sleep_minutes": [2, 4], "sleep_seconds": [5, 10]},
+    }), encoding="utf-8")
+    cfg = Config(str(path))
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert cfg.auto_stop_seconds == 150
+    assert cfg.deep_sleep["work_seconds"] == (60, 120)
+    assert cfg.deep_sleep["sleep_seconds"] == (5, 10)
+    assert "auto_stop_minutes" not in saved
+    assert "work_minutes" not in saved["deep_sleep"]
+    assert "sleep_minutes" not in saved["deep_sleep"]
+    assert Config(str(path)).auto_stop_seconds == 150
+
+
 def test_cooldown_editor_rejects_below_floor_but_accepts_larger_seconds(settings_path):
     cfg = Config(settings_path)
     editor = SettingsEditor(cfg)

@@ -28,15 +28,11 @@ REPLY_RETRY_WAIT = 4.0          # extra wait for a better reply when the first o
 # Internal tuning (p09: these were the settings.json keys gm_*; the migration in data/config.py removes the old keys)
 GEM_INV_MIN_INTERVAL_SECONDS = 300   # at most one `owo inv` this often (doubled while nothing usable was found)
 GEM_USE_MAX_FAILS = 3                # refusals of one gem id before it is blocked
-GEM_USE_BLOCK_MINUTES = 180          # how long a blocked gem id is left alone
-GEM_BOX_CHECK_MINUTES = 30           # `owo inv` for lootboxes/crates when no gem check happened this long
-SPECIAL_RETRY_MINUTES = 20           # wait after a failed special gem before the next try
+GEM_USE_BLOCK_SECONDS = 10800          # how long a blocked gem id is left alone
+GEM_BOX_CHECK_SECONDS = 1800           # `owo inv` for lootboxes/crates when no gem check happened this long
+SPECIAL_RETRY_SECONDS = 1200           # wait after a failed special gem before the next try
 SPECIAL_MAX_TRIES = 3                # failed tries of one special gem before it is blocked
-SPECIAL_BLOCK_MINUTES = 60           # how long a special gem id is left alone after max tries
-
-
-def _hours(minutes):
-    return fmt_dur(minutes * 60).replace("h00m", "h") if minutes >= 60 else fmt_dur(minutes * 60)
+SPECIAL_BLOCK_SECONDS = 3600           # how long a special gem id is left alone after max tries
 
 
 class GemModule:
@@ -47,7 +43,7 @@ class GemModule:
     * `owo inv` is sent ONLY when a wanted type is missing (or, rarely, to look for boxes), at most every
       GEM_INV_MIN_INTERVAL_SECONDS;
     * one `owo use <ids>` per cycle; a refused id is counted for the whole run (self.fails) and blocked after
-      GEM_USE_MAX_FAILS refusals for GEM_USE_BLOCK_MINUTES;
+      GEM_USE_MAX_FAILS refusals for GEM_USE_BLOCK_SECONDS;
     * lootboxes / crates are opened from the FRESH inventory of the same cycle.
     """
 
@@ -134,9 +130,9 @@ class GemModule:
         n = self.fails.get(gid, 0) + 1
         self.fails[gid] = n
         if n >= max_fails:
-            minutes = float(GEM_USE_BLOCK_MINUTES)
-            self.blocked_until[gid] = time.time() + minutes * 60
-            ui.warn("%s refused %d times, not trying it again for %s" % (gid, n, _hours(minutes)))
+            seconds = float(GEM_USE_BLOCK_SECONDS)
+            self.blocked_until[gid] = time.time() + seconds
+            ui.warn("%s refused %d times, not trying it again for %s" % (gid, n, fmt_dur(seconds)))
         else:
             ui.warn("use failed: %s (%d/%d) - %s" % (gid, n, max_fails, why))
 
@@ -189,7 +185,7 @@ class GemModule:
     # ---- special gems (p04) -------------------------------------------------------------------------
     # OwO-Dusk gems.py:288-301 (its event switch, its "already have an active Special gem" check) and the rolling
     # hour cap (gems.py:446-460). The spacing / max tries / block time below are the p04 rules, kept apart from the
-    # p03 per-id counter (`fails`): a regular gem is still blocked after GEM_USE_MAX_FAILS tries for GEM_USE_BLOCK_MINUTES.
+    # p03 per-id counter (`fails`): a regular gem is still blocked after GEM_USE_MAX_FAILS tries for GEM_USE_BLOCK_SECONDS.
     def special_allowed(self):
         return bool(self._cfg("gems_special_enabled", False))
 
@@ -211,18 +207,18 @@ class GemModule:
 
     def _special_fail(self, gid, why):
         max_tries = SPECIAL_MAX_TRIES
-        retry_min = float(SPECIAL_RETRY_MINUTES)
-        block_min = float(SPECIAL_BLOCK_MINUTES)
+        retry_seconds = float(SPECIAL_RETRY_SECONDS)
+        block_seconds = float(SPECIAL_BLOCK_SECONDS)
         n = self.special_tries.get(gid, 0) + 1
         self.special_tries[gid] = n
         if n >= max_tries:
             self.special_tries[gid] = 0
             self.special_next.pop(gid, None)
-            self.blocked_until[gid] = time.time() + block_min * 60
-            ui.warn("special %s blocked for %g min after %d failures" % (gid, block_min, n))
+            self.blocked_until[gid] = time.time() + block_seconds
+            ui.warn("special %s blocked for %g s after %d failures" % (gid, block_seconds, n))
         else:
-            self.special_next[gid] = time.time() + retry_min * 60
-            ui.warn("special %s failed (%d/%d) - next try in %g min (%s)" % (gid, n, max_tries, retry_min, why))
+            self.special_next[gid] = time.time() + retry_seconds
+            ui.warn("special %s failed (%d/%d) - next try in %g s (%s)" % (gid, n, max_tries, retry_seconds, why))
 
     def _special_ok(self, gid):
         self.special_tries.pop(gid, None)
@@ -252,7 +248,7 @@ class GemModule:
             return None
         if self._eligible():
             return "missing"
-        box_iv = float(GEM_BOX_CHECK_MINUTES) * 60
+        box_iv = float(GEM_BOX_CHECK_SECONDS)
         if now - max(self.last_inv_attempt, self.started) >= box_iv:
             return "boxes"
         return None

@@ -227,12 +227,28 @@ def write_latest(log_path):
 
 
 class DashboardHandler(logging.Handler):
-    """Feeds web.bot_state with the lines the log file gets (same filters, same format) and counts warnings / errors."""
+    """Write the file and publish the matching live cursor under the same handler lock."""
+
+    def __init__(self, file_handler=None):
+        super().__init__()
+        self.file_handler = file_handler
+
+    def close(self):
+        if self.file_handler is not None:
+            self.file_handler.close()
+        super().close()
 
     def emit(self, record):
+        if self.file_handler is not None:
+            self.file_handler.handle(record)
         try:
             from web import bot_state
-            bot_state.append_log(self.format(record))
+            stream = self.file_handler.stream if self.file_handler is not None else None
+            try:
+                file_end = stream.tell() if stream is not None else None
+            except OSError:
+                file_end = None
+            bot_state.append_log(self.format(record), file_end=file_end)
             if record.name == ROOT_NAME or record.name.startswith(ROOT_NAME + "."):
                 if record.levelno >= logging.ERROR:
                     count = bot_state.incr("errors")
@@ -495,6 +511,7 @@ def setup_logging(level="INFO", log_file=None, verbose=False, color=True, stream
     _console_handler = console
     handlers.append(console)
 
+    fileh = None
     per_run = log_file is None
     if per_run:
         log_file = _run_log_file if (_run_log_file and os.path.exists(_run_log_file)) else run_log_path()
@@ -505,7 +522,6 @@ def setup_logging(level="INFO", log_file=None, verbose=False, color=True, stream
         fileh.addFilter(redact_filter)
         fileh.addFilter(NoFileFilter())
         fileh.addFilter(CountFilter())
-        handlers.append(fileh)
         _current_log_file = os.path.abspath(log_file)
         if per_run:
             _run_log_file = _current_log_file
@@ -516,14 +532,14 @@ def setup_logging(level="INFO", log_file=None, verbose=False, color=True, stream
         _current_log_file = None
 
     # p08: the dashboard's live log viewer gets exactly what the file gets (RedactFilter first, so no secret can pass)
-    dash = DashboardHandler()
+    dash = DashboardHandler(fileh)
     dash.setFormatter(_FileFormatter())
     dash.addFilter(redact_filter)
     dash.addFilter(NoFileFilter())
     handlers.append(dash)
     try:
         from web import bot_state
-        bot_state.update("log_file", _current_log_file)
+        bot_state.update_many(log_file=_current_log_file, log_file_end=None)
     except Exception:
         pass
 
