@@ -75,7 +75,7 @@ class EventHandler:
         if cfg.weapons_enabled == "YES":
             mods.append("Weapons")
         if cfg.pray_enabled == "YES":
-            mods.append("Pray")
+            mods.append(cfg.pray_action.title())
         if cfg.chat_exp_enabled == "YES":
             mods.append("Exp")
         if cfg.daily == "YES":

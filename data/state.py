@@ -5,6 +5,7 @@
     build_number / build_number_ts     - last Discord client build number that was scraped successfully
     lifetime                           - commands sent since the first run, per command
     session                            - counters of the current run (reset at start)
+    sender_timing                      - persisted command cooldowns and server retry wait
 
 Writes are atomic (.tmp + os.replace). A corrupt file is renamed to state.json.corrupt and a fresh one is started.
 """
@@ -31,6 +32,7 @@ def _fresh():
         "build_number_ts": None,
         "lifetime": {},
         "session": {},
+        "sender_timing": {},
     }
 
 
@@ -83,8 +85,10 @@ class StateStore:
                 os.replace(tmp, self.path)
                 self._dirty = False
                 self._last_save = time.monotonic()
+                return True
             except OSError:
                 log.exception("could not write %s", self.path)
+                return False
 
     def flush(self, min_interval=0.0):
         """Save when something changed (and at least `min_interval` seconds since the last save)."""
@@ -101,7 +105,8 @@ class StateStore:
     def set(self, **kwargs):
         with self._lock:
             self.data.update(kwargs)
-            self.save()
+            self._dirty = True
+            return self.save()
 
     def reset_session(self):
         with self._lock:

@@ -7,7 +7,6 @@ from core.log import get_logger, cli
 from core.replies import all_of
 from core.scheduler import Task, fmt_dur
 from core.transport import PRIORITY
-from utils.constants import BotConstants
 
 log = get_logger("hunt")
 ui = cli("hunt")
@@ -18,7 +17,7 @@ REPLY_RETRY_WAIT = 4.0       # extra wait when the first reply is not the expect
 BATTLE_EDIT_WAIT = 3.0       # the battle embed is edited when the fight is over
 UNRECOGNISED_LOG_SECONDS = 300.0
 HUNT_COST_COWONCY = 5           # p11: estimated cost of one hunt (OwO: "spent 5 cowoncy" without gems); owo cash corrects it
-LOW_COWONCY_PAUSE_MINUTES = 30   # OwO says there is not enough cowoncy: hunt and battle pause this long (p09: was a setting)
+LOW_COWONCY_PAUSE_SECONDS = 1800   # OwO says there is not enough cowoncy: hunt and battle pause this long (p09: was a setting)
 
 
 def _plural(n, word):
@@ -26,10 +25,10 @@ def _plural(n, word):
 
 
 class HuntModule:
-    """`owo hunt`, a few seconds later `owo battle`. One cycle = one battle that was really sent.
+    """`owo hunt`, and independently `owo battle`. One cycle = one battle that was really sent.
 
-    Every reply is read: the hunt reply tells which gems are active (GemModule.on_hunt), a cooldown / low-cowoncy
-    reply changes when the task runs next. The Sender's reply gate already guarantees that OwO answered the
+    Every reply is read: the hunt reply tells which gems are active (GemModule.on_hunt), a cooldown or low-cowoncy
+    reply changes when that action runs next. The Sender's reply gate already guarantees that OwO answered the
     previous command before the next one is sent."""
 
     def __init__(self, bot):
@@ -37,15 +36,18 @@ class HuntModule:
         self.last_hunt = None          # {"content", "ts", "id", "result"} - OwO's last own hunt reply
         self.weapon_counter = 0
         self._unrecognised_at = {}
-        self.low_cowoncy_until = 0.0
 
     def register(self, bot):
         self.bot = bot
         bot.scheduler.add_task(Task(
             "hunt", self.run,
             enabled_fn=lambda: True,
-            interval_fn=lambda: random.uniform(BotConstants.HUNT_INTERVAL_MIN, BotConstants.HUNT_INTERVAL_MAX),
+            interval_fn=lambda: bot.sender.command_cooldowns["hunt"],
             first_delay=(1.5, 5.5), prio=PRIORITY["hunt"]))
+        bot.scheduler.add_task(Task(
+            "battle", self.run_battle,
+            interval_fn=lambda: bot.sender.command_cooldowns["battle"],
+            first_delay=8.0, prio=PRIORITY["battle"]))
 
     def cycles(self):
         return self.bot.state.session_count("battle")
@@ -63,20 +65,24 @@ class HuntModule:
             cli(tag).info("reply text not recognised (saved in the log file in logs/)")
 
     def _low_cowoncy(self, tag):
-        minutes = float(LOW_COWONCY_PAUSE_MINUTES)
-        self.low_cowoncy_until = time.time() + minutes * 60
-        cli(tag).warn("OwO says there is not enough cowoncy - hunt and battle paused for %s" % fmt_dur(minutes * 60))
-        return minutes * 60
+        pause = LOW_COWONCY_PAUSE_SECONDS
+        for kind in ("hunt", "battle"):
+            self.bot.sender.hold_command(kind, pause)
+        cli(tag).warn("OwO says there is not enough cowoncy - hunt and battle paused for %s" % fmt_dur(pause))
+        return pause
 
-    def _cooldown_wait(self, cd):
-        base = cd.seconds if cd is not None and cd.seconds is not None else 10.0
-        return base + random.uniform(1.0, 3.0)
+    def _cooldown_wait(self, kind, cooldown):
+        self.bot.sender.hold_command(kind, cooldown.seconds if cooldown.seconds is not None else 15.0)
+        wait = self.bot.sender.cooldown_remaining(kind)
+        cli(kind).warn("OwO says slow down - next %s in %s" % (kind, fmt_dur(wait)))
+        return wait
 
     # ---- one run ---------------------------------------------------------------------------
     def run(self):
         bot = self.bot
-        sched = bot.scheduler
-        delay = random.uniform(BotConstants.BATTLE_DELAY_MIN, BotConstants.BATTLE_DELAY_MAX)
+        remaining = bot.sender.cooldown_remaining("hunt")
+        if remaining > 0:
+            return remaining
 
         def expected(m):
             return P.parse_hunt(m) is not None or P.parse_cooldown(m) is not None or P.parse_low_cowoncy(m)
@@ -99,16 +105,18 @@ class HuntModule:
         else:
             cd = P.parse_cooldown(reply)
             if cd is not None:
-                wait = self._cooldown_wait(cd)
-                ui.warn("OwO says slow down - next hunt in %s" % fmt_dur(wait))
-                return wait
+                return self._cooldown_wait("hunt", cd)
             if P.parse_low_cowoncy(reply):
                 return self._low_cowoncy("hunt")
             self._unrecognised("hunt", reply)
 
-        remaining = delay - (time.monotonic() - result.sent_at_mono)
-        if remaining > 0 and not sched.sleep(remaining):
-            return None
+        return bot.sender.cooldown_remaining("hunt")
+
+    def run_battle(self):
+        bot = self.bot
+        remaining = bot.sender.cooldown_remaining("battle")
+        if remaining > 0:
+            return remaining
 
         battle_text = self._text("battle")
         result2, reply2 = bot.replies.send_and_wait(
@@ -134,13 +142,14 @@ class HuntModule:
             if br.streak:
                 text += " (streak %d)" % br.streak
             ui_battle.ok(text)
-        elif P.parse_cooldown(reply2) is not None:
-            ui_battle.warn("OwO says slow down")
-        elif P.parse_low_cowoncy(reply2):
-            return self._low_cowoncy("battle")
         else:
+            cd = P.parse_cooldown(reply2)
+            if cd is not None:
+                return self._cooldown_wait("battle", cd)
+            if P.parse_low_cowoncy(reply2):
+                return self._low_cowoncy("battle")
             self._unrecognised("battle", reply2)
-        return None
+        return bot.sender.cooldown_remaining("battle")
 
     def _cycle_done(self):
         bot = self.bot

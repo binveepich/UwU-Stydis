@@ -1,11 +1,11 @@
 """The ONE place that sends messages to Discord.
 
 Every command (hunt, pray, daily, gems, text ...) is submitted as a ticket; a single worker thread takes the
-ticket with the lowest priority number (FIFO inside a priority), waits the global gap, shows the typing
-indicator, re-checks pause/stop and only then performs the HTTP call.
+ready ticket with the lowest priority number (FIFO inside a priority), waits the global gap and re-checks
+pause/stop before performing the HTTP call.
 
     sender = Sender(discord_client, channel_id, should_stop=bot.should_stop, min_gap=3.0,
-                    jitter=(0.5, 2.5), typing=(1.5, 4.0), on_fatal=bot.request_stop)
+                    command_cooldowns=config.command_cooldowns, on_fatal=bot.request_stop)
     sender.start()
     ticket = sender.submit("owo hunt", PRIORITY["hunt"], tag="hunt")
     result = ticket.wait(60)          # SendResult(ok, status, message_id, sent_at_mono, sent_at_wall, error, ...)
@@ -15,7 +15,7 @@ Pause (`sender.pause("captcha")`) and stop wake every wait within 0.25 s; nothin
 p03 - strict reply gate (`attach_replies`): after every OwO command the worker waits until OwO's reply to that
 command was seen (gateway event, edit, or one history read) BEFORE it may start the next queued command:
 
-    send -> wait reply -> min gap + jitter -> next send
+    send -> wait reply and satisfy the send gap -> next send
 
 `ticket.wait()` still returns as soon as the message was sent; `ticket.wait_settled()` returns once the reply was
 matched (`result.reply`, `result.answered` True) or the command was declared unanswered (`result.answered` False).
@@ -29,12 +29,15 @@ hold, and the timed-out command is NOT sent again. A late reply to it is never t
 """
 import heapq
 import itertools
+import math
 import random
 import threading
 import time
 from collections import OrderedDict, deque
 
+from core import owo_parsers
 from core.log import get_logger, cli
+from utils.constants import COMMAND_COOLDOWN_MINIMUMS
 
 log = get_logger("sender")
 rlog = get_logger("replies")
@@ -42,7 +45,7 @@ rlog = get_logger("replies")
 PRIORITY = {
     "daily": 1,
     "hunt": 2, "battle": 2,
-    "pray": 3,
+    "pray": 3, "curse": 3,
     "gems": 4, "inv": 4, "cash": 4, "use": 4, "lb": 4, "lootbox": 4, "crate": 4, "bcrate": 4, "ws": 4, "buy": 4, "weapons": 4,
     "sell": 5,
     "exp": 6, "text": 6,
@@ -51,17 +54,14 @@ DEFAULT_PRIORITY = 5
 
 NET_BACKOFF = (5, 10, 20)   # seconds between tries after a network error / 5xx
 MAX_429_RETRIES = 3
-MAX_RETRY_AFTER = 600.0
 WAIT_STEP = 0.25
 
 # Internal timing (p09: these were settings.json keys; the migration in data/config.py removes the old keys).
 MIN_GAP_SECONDS = 3.0                  # the least time between two messages the bot sends
-GAP_JITTER_SECONDS = (0.5, 2.5)        # random extra time on top of that gap
-TYPING_SECONDS = (1.5, 4.0)            # how long "typing..." is shown before a message
 REPLY_TIMEOUT_SECONDS = 10.0           # p11: default of settings.json reply_timeout_seconds (core/bot.py passes the setting)
 NO_REPLY_WAIT_SECONDS = (20.0, 40.0)   # pause before the next command after an unanswered one
 NO_REPLY_LIMIT = 3                     # unanswered commands in a row before the bot pauses itself
-NO_REPLY_AUTO_RESUME_MINUTES = 0       # 0 = only Enter resumes after a no-reply pause (core/bot.py)
+NO_REPLY_AUTO_RESUME_SECONDS = 0       # 0 = only Enter resumes after a no-reply pause (core/bot.py)
 
 
 LATE_REPLY_MEMORY = 100                # p11: timed-out commands remembered, so a late reply to them is never taken
@@ -82,9 +82,27 @@ def command_kind(text):
     return "text"
 
 
+def cooldown_group(kind):
+    kind = SHORT_KINDS.get(kind, kind)
+    if kind in ("pray", "curse"):
+        return "pray_curse"
+    return kind if kind in COMMAND_COOLDOWN_MINIMUMS else None
+
+
+def _timing_seconds(value):
+    """Read a finite, nonnegative number from persisted timing state."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        seconds = float(value)
+    except OverflowError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+
+
 class SendResult:
     __slots__ = ("ok", "status", "message_id", "sent_at_mono", "sent_at_wall", "error", "queue_wait", "attempts", "stopped",
-                 "reply", "answered", "reply_how", "reply_wait")
+                 "reply", "answered", "reply_how", "reply_wait", "request_seconds", "retry_seconds")
 
     def __init__(self, ok=False, status=None, message_id=None, sent_at_mono=None, sent_at_wall=None,
                  error=None, queue_wait=0.0, attempts=0, stopped=False):
@@ -92,6 +110,8 @@ class SendResult:
         self.answered = None     # True = reply matched, False = unanswered, None = no reply expected / not gated
         self.reply_how = None    # "event" | "edit" | "history"
         self.reply_wait = 0.0
+        self.request_seconds = 0.0
+        self.retry_seconds = 0.0
         self.ok = ok
         self.status = status
         self.message_id = message_id
@@ -117,6 +137,8 @@ class SendTicket:
         self.tag = tag
         self.channel = channel
         self.kind = kind
+        parsed = command_kind(text)
+        self.cooldown_kind = cooldown_group(parsed) or cooldown_group(kind)
         self.comp = comp
         self.seq = seq
         self.submitted = time.monotonic()
@@ -159,14 +181,25 @@ class SendTicket:
 
 
 class Sender:
-    def __init__(self, client, channel, should_stop=None, min_gap=MIN_GAP_SECONDS, jitter=GAP_JITTER_SECONDS,
-                 typing=TYPING_SECONDS, on_fatal=None, rng=None):
+    def __init__(self, client, channel, should_stop=None, min_gap=MIN_GAP_SECONDS, jitter=(0, 0),
+                 typing=None, on_fatal=None, rng=None, command_cooldowns=None, timing_state=None):
         self.client = client
         self.channel = str(channel)
         self.should_stop = should_stop or (lambda: False)
         self.min_gap = float(min_gap)
         self.jitter = (float(jitter[0]), float(jitter[1]))
-        self.typing = (float(typing[0]), float(typing[1]))
+        self.typing = tuple(map(float, typing)) if typing is not None else None
+        self.command_cooldowns = {
+            kind: max(minimum, (command_cooldowns or {}).get(kind, minimum))
+            for kind, minimum in COMMAND_COOLDOWN_MINIMUMS.items()
+        }
+        self._last_attempt_by_kind = {}
+        self._command_holds = {}
+        self._last_attempt_mono = float("-inf")
+        self._rate_limit_until = 0.0
+        self._timing_state = timing_state
+        self._pending_kind = None
+        self.on_settled = None
         self.on_fatal = on_fatal
         self.rng = rng or random.Random()
 
@@ -180,7 +213,6 @@ class Sender:
         self._thread = None
         self._fatal_logged = False
 
-        self._last_send_mono = 0.0
         self.last_send_wall = 0.0
         self.counts = {}               # kind -> number of messages sent
         self.sent_ids = deque(maxlen=300)   # ids of our own messages (reply matching)
@@ -199,9 +231,53 @@ class Sender:
         self.reply_timeouts = 0        # p11: commands whose reply did not come within reply_timeout (this run)
         self.on_reply_timeout = None   # p11: callback(total) after every timeout (core/bot.py -> bot_state)
         self.timed_out = OrderedDict() # p11: our message id -> kind of a command that timed out (shared with the ReplyWaiter)
-        self._gate_mono = 0.0          # when the last command settled (the gap is counted from here)
         self._hold_until = 0.0         # no send before this time (after an unanswered command)
         self._reject_reasons = set()   # pause reasons during which submit() fails at once (nothing may pile up)
+        self._restore_timing()
+
+    def _restore_timing(self):
+        if self._timing_state is None:
+            return
+        saved = self._timing_state.get("sender_timing", {})
+        if not isinstance(saved, dict):
+            return
+        saved_at = _timing_seconds(saved.get("saved_at"))
+        if saved_at is None:
+            return
+
+        now = time.monotonic()
+        elapsed = max(0.0, time.time() - saved_at)
+        attempts = saved.get("attempt_ages", {})
+        holds = saved.get("command_holds", {})
+        for group in self.command_cooldowns:
+            age = _timing_seconds(attempts.get(group)) if isinstance(attempts, dict) else None
+            if age is not None:
+                self._last_attempt_by_kind[group] = now - age - elapsed
+            hold = _timing_seconds(holds.get(group)) if isinstance(holds, dict) else None
+            if hold is not None and hold > elapsed:
+                self._command_holds[group] = now + (hold - elapsed)
+        retry_after = _timing_seconds(saved.get("retry_after"))
+        if retry_after is not None and retry_after > elapsed:
+            self._rate_limit_until = now + (retry_after - elapsed)
+
+        # A crash during HTTP leaves the outcome unknown. Reserve a full interval once.
+        pending = saved.get("pending_kind")
+        if isinstance(pending, str) and pending in self.command_cooldowns:
+            self._last_attempt_by_kind[pending] = now
+            self._save_timing()
+
+    def _save_timing(self):
+        if self._timing_state is None:
+            return True
+        now = time.monotonic()
+        return self._timing_state.set(sender_timing={
+            "saved_at": time.time(),
+            "attempt_ages": {group: max(0.0, now - started)
+                             for group, started in self._last_attempt_by_kind.items()},
+            "command_holds": {group: until - now for group, until in self._command_holds.items() if until > now},
+            "retry_after": max(0.0, self._rate_limit_until - now),
+            "pending_kind": self._pending_kind,
+        })
 
     # ---- control ----------------------------------------------------------------------
     def start(self):
@@ -342,6 +418,36 @@ class Sender:
         for t in items:
             t._finish(SendResult(ok=False, error=error, stopped=stopped, queue_wait=time.monotonic() - t.submitted))
 
+    def _command_ready_at(self, group):
+        if group is None:
+            return float("-inf")
+        last_attempt = self._last_attempt_by_kind.get(group, float("-inf"))
+        return max(last_attempt + self.command_cooldowns[group], self._command_holds.get(group, 0.0))
+
+    def hold_command(self, kind, seconds):
+        group = cooldown_group(kind)
+        with self._cv:
+            if group is not None and math.isfinite(seconds) and seconds >= 0:
+                until = time.monotonic() + seconds
+                if until > self._command_holds.get(group, 0.0):
+                    self._command_holds[group] = until
+                    self._save_timing()
+                    self._cv.notify_all()
+
+    def cooldown_remaining(self, kind):
+        with self._cv:
+            ready_at = max(self._command_ready_at(cooldown_group(kind)), self._rate_limit_until)
+            return max(0.0, ready_at - time.monotonic())
+
+    def initial_cooldown(self, kind):
+        """Keep the configured startup wait for a command with no previous attempt."""
+        group = cooldown_group(kind)
+        with self._cv:
+            remaining = self.cooldown_remaining(kind)
+            if group is not None and group not in self._last_attempt_by_kind and group not in self._command_holds:
+                return max(remaining, self.command_cooldowns[group])
+            return remaining
+
     def _next_ticket(self):
         with self._cv:
             while True:
@@ -349,15 +455,30 @@ class Sender:
                     return None
                 if self._halted():
                     break
+                wait = WAIT_STEP
                 if self._heap and not self._pause_reasons:
-                    ticket = heapq.heappop(self._heap)[2]
-                    if ticket.cancelled:
-                        if ticket.tag is not None and self._tags.get(ticket.tag) is ticket:
-                            del self._tags[ticket.tag]
-                        ticket._finish(SendResult(ok=False, error="cancelled"))
-                        continue
-                    return ticket
-                self._cv.wait(WAIT_STEP)
+                    now = time.monotonic()
+                    deferred = []
+                    ticket = None
+                    while self._heap:
+                        item = heapq.heappop(self._heap)
+                        candidate = item[2]
+                        if candidate.cancelled:
+                            if candidate.tag is not None and self._tags.get(candidate.tag) is candidate:
+                                del self._tags[candidate.tag]
+                            candidate._finish(SendResult(ok=False, error="cancelled"))
+                            continue
+                        remaining = self._command_ready_at(candidate.cooldown_kind) - now
+                        if remaining <= 0:
+                            ticket = candidate
+                            break
+                        wait = min(wait, remaining)
+                        deferred.append(item)
+                    for item in deferred:
+                        heapq.heappush(self._heap, item)
+                    if ticket is not None:
+                        return ticket
+                self._cv.wait(wait)
         # halted: nothing will be sent any more
         self._fail_all("stopped", stopped=True)
         self._cv_wait_idle()
@@ -409,24 +530,26 @@ class Sender:
 
     def _process(self, t):
         t.queue_wait = time.monotonic() - t.submitted
+        t.request_seconds = 0.0
+        first_attempt = None
         gap = self.min_gap + self.rng.uniform(*self.jitter)
-        typing_delay = self.rng.uniform(*self.typing)
-        typed = False
+        typing_delay = self.rng.uniform(*self.typing) if self.typing is not None else 0.0
+        typed = self.typing is None
         net_tries = 0
         rl_tries = 0
         attempts = 0
+        retry_until = 0.0
 
         while True:
-            # 1. global gap since the previous command settled (sent, and answered when a reply was expected);
-            #    after an unanswered command also the no-reply hold
-            ready_at = max(max(self._last_send_mono, self._gate_mono) + gap, self._hold_until)
+            ready_at = max(self._last_attempt_mono + gap, self._hold_until, self._rate_limit_until, retry_until,
+                           self._command_ready_at(t.cooldown_kind))
             st = self._wait(max(0.0, ready_at - time.monotonic()))
             if st == "stopped":
                 return self._fail(t, "stopped", stopped=True, attempts=attempts)
             if st == "paused":
                 if not self._hold_while_paused():
                     return self._fail(t, "stopped", stopped=True, attempts=attempts)
-                typed = False
+                typed = self.typing is None
                 continue
 
             # 2. typing indicator + typing delay
@@ -447,7 +570,7 @@ class Sender:
                 if st == "paused":
                     if not self._hold_while_paused():
                         return self._fail(t, "stopped", stopped=True, attempts=attempts)
-                    typed = False
+                    typed = self.typing is None
                     continue
 
             # 3. last check right before the HTTP call
@@ -456,10 +579,32 @@ class Sender:
             if self._pause_reasons:
                 if not self._hold_while_paused():
                     return self._fail(t, "stopped", stopped=True, attempts=attempts)
-                typed = False
+                typed = self.typing is None
                 continue
 
-            # 4. the HTTP call
+            if t.cancelled:
+                return self._fail(t, "cancelled", attempts=attempts)
+            with self._cv:
+                # A reply handler can extend a command's wait while this ticket is waiting.
+                if time.monotonic() < self._command_ready_at(t.cooldown_kind):
+                    continue
+                if t.cooldown_kind is not None and self._timing_state is not None:
+                    self._pending_kind = t.cooldown_kind
+                    if not self._save_timing():
+                        self._pending_kind = None
+                        return self._fail(t, "could not persist command cooldown", attempts=attempts)
+                    if self._halted() or self._pause_reasons or t.cancelled:
+                        self._pending_kind = None
+                        self._save_timing()
+                        continue
+
+                started = time.monotonic()
+                self._last_attempt_mono = started
+                if t.cooldown_kind is not None:
+                    self._last_attempt_by_kind[t.cooldown_kind] = started
+            if first_attempt is None:
+                first_attempt = started
+                t.queue_wait = started - t.submitted
             attempts += 1
             err = None
             resp = None
@@ -468,23 +613,31 @@ class Sender:
             except Exception as exc:
                 err = "%s: %s" % (type(exc).__name__, exc)
 
+            t.request_seconds += time.monotonic() - started
             status = getattr(resp, "status_code", None) if resp is not None else None
+            retry_after = self._retry_after(resp) if status == 429 else None
+            if t.cooldown_kind is not None or retry_after is not None:
+                with self._cv:
+                    if retry_after is not None:
+                        self._rate_limit_until = max(self._rate_limit_until, time.monotonic() + retry_after)
+                    self._pending_kind = None
+                    self._save_timing()
 
             if status is not None and 200 <= status < 300:
-                return self._success(t, resp, status, attempts)
+                retry_seconds = max(0.0, time.monotonic() - first_attempt - t.request_seconds)
+                return self._success(t, resp, status, attempts, retry_seconds)
 
             if status == 429:
                 rl_tries += 1
-                retry_after = self._retry_after(resp)
+                if t.cooldown_kind is not None:
+                    log.warning("send %s: server rate limit, waiting at least %.1f s", t.kind, retry_after)
+                    return self._fail(t, "rate limited (HTTP 429)", status, attempts)
                 if rl_tries > MAX_429_RETRIES:
                     log.warning("send %r: still rate limited after %d retries - giving up", t.text, MAX_429_RETRIES)
                     return self._fail(t, "rate limited (HTTP 429)", status, attempts)
                 log.warning("send %r: rate limited (HTTP 429), waiting %.1f s (retry %d/%d)",
                             t.text, retry_after, rl_tries, MAX_429_RETRIES)
-                if self._wait_or_fail(t, retry_after, attempts):
-                    typed = True
-                    continue
-                return
+                continue
 
             if status == 401:
                 log.error("send %r rejected: HTTP 401 - the token is invalid or was revoked", t.text)
@@ -498,31 +651,22 @@ class Sender:
             if resp is None or (status is not None and status >= 500):
                 net_tries += 1
                 reason = err or ("HTTP %s" % status if status else "no response (network error or timeout)")
+                if t.cooldown_kind is not None:
+                    log.warning("send %s failed (%s); next attempt follows its cooldown", t.kind, reason)
+                    self.fail_streak += 1
+                    return self._fail(t, reason, status, attempts)
                 if net_tries > len(NET_BACKOFF):
                     log.warning("send %r failed after %d tries (%s)", t.text, net_tries - 1, reason)
                     self.fail_streak += 1
                     return self._fail(t, reason, status, attempts)
                 wait = NET_BACKOFF[net_tries - 1]
                 log.warning("send %r failed (%s), retry in %d s (%d/%d)", t.text, reason, wait, net_tries, len(NET_BACKOFF))
-                if self._wait_or_fail(t, wait, attempts):
-                    typed = True
-                    continue
-                return
+                retry_until = time.monotonic() + wait
+                continue
 
             # other client errors (400 ...): not worth retrying
             log.warning("send %r rejected: HTTP %s %s", t.text, status, self._body(resp))
             return self._fail(t, "HTTP %s" % status, status, attempts)
-
-    def _wait_or_fail(self, t, seconds, attempts):
-        """Interruptible wait between retries. True = continue the loop; False = ticket already failed."""
-        st = self._wait(seconds)
-        if st == "ok":
-            return True
-        if st == "paused":
-            if self._hold_while_paused():
-                return True
-        self._fail(t, "stopped", stopped=True, attempts=attempts)
-        return False
 
     @staticmethod
     def _body(resp):
@@ -540,14 +684,12 @@ class Sender:
                 value = float(data["retry_after"])
         except Exception:
             pass
-        if value is None:
-            try:
-                value = float(resp.headers.get("Retry-After"))
-            except Exception:
-                value = None
-        if value is None or value < 0:
-            value = 5.0
-        return min(value, MAX_RETRY_AFTER)
+        try:
+            header = float(resp.headers.get("Retry-After"))
+        except (TypeError, ValueError):
+            header = None
+        delays = [item for item in (value, header) if item is not None and math.isfinite(item) and item >= 0]
+        return max(delays, default=5.0)
 
     def _fatal(self, reason):
         if self._fatal_logged:
@@ -560,7 +702,7 @@ class Sender:
             except Exception:
                 log.exception("on_fatal callback failed")
 
-    def _success(self, t, resp, status, attempts):
+    def _success(self, t, resp, status, attempts, retry_seconds):
         message_id = None
         try:
             data = resp.json()
@@ -569,7 +711,6 @@ class Sender:
         except Exception:
             pass
         now_m = time.monotonic()
-        self._last_send_mono = now_m
         self.last_send_wall = time.time()
         self.fail_streak = 0
         with self._cv:
@@ -578,10 +719,11 @@ class Sender:
                 self.sent_ids.append(str(message_id))
         res = SendResult(ok=True, status=status, message_id=str(message_id) if message_id is not None else None,
                          sent_at_mono=now_m, sent_at_wall=self.last_send_wall, queue_wait=t.queue_wait, attempts=attempts)
-        total = now_m - t.submitted
-        t.queue_wait = res.queue_wait = total      # what the log shows: time between submit() and the HTTP call
-        log.info("SENT %s (prio %s, waited %.1f s in queue)", t.label, t.priority, total)
-        cli(t.comp).emit("sent", t.label, "queue %.1fs" % total, file_too=False)
+        res.request_seconds = t.request_seconds
+        res.retry_seconds = retry_seconds
+        log.info("SENT %s (prio %s, queue %.2fs, HTTP %.2fs, retry wait %.2fs)",
+                 t.label, t.priority, res.queue_wait, res.request_seconds, res.retry_seconds)
+        cli(t.comp).emit("sent", t.label, "queue %.1fs" % res.queue_wait, file_too=False)
         if self.on_sent:
             try:
                 self.on_sent(t, res)
@@ -589,12 +731,16 @@ class Sender:
                 log.exception("on_sent callback failed")
         t._finish(res)
         self._await_reply(t, res)
+        if self.on_settled:
+            try:
+                self.on_settled(t, res)
+            except Exception:
+                log.exception("on_settled callback failed")
         return res
 
     # ---- strict reply gate: the worker waits here until the command is settled --------------
     def _await_reply(self, t, res):
         if self.replies is None or not t.expects_reply or not res.message_id:
-            self._gate_mono = time.monotonic()
             return
         self.replies_expected += 1
         t0 = time.monotonic()
@@ -605,7 +751,6 @@ class Sender:
             log.exception("reply wait for %r failed", t.label)
         waited = time.monotonic() - t0
         res.reply_wait = waited
-        self._gate_mono = time.monotonic()
         name = t.kind or t.tag or t.label      # p11: the short kind ("hunt", "cash") reads best in the warning
         if reply is not None:
             self.replies_matched += 1
@@ -613,6 +758,13 @@ class Sender:
             res.reply = reply
             res.answered = True
             res.reply_how = reply.get("how", "event")
+            if t.cooldown_kind is not None:
+                cooldown = owo_parsers.parse_cooldown(reply)
+                if cooldown is not None:
+                    seconds = cooldown.seconds
+                    if seconds is None:
+                        seconds = COMMAND_COOLDOWN_MINIMUMS[t.cooldown_kind]
+                    self.hold_command(t.cooldown_kind, seconds)
             rlog.info("reply found for %s after %.1f s (%s)", name, waited, res.reply_how)
             return
         if self._halted():
