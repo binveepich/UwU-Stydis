@@ -435,6 +435,19 @@ def create_app(settings=None, lan=None):
             response.call_on_close(log_stream_slots.release)
         return response
 
+    @app.get("/api/logs/changes")
+    def api_logs_changes():
+        run, separator, number = request.args.get("after", "").rpartition(":")
+        try:
+            seq = int(number)
+            if not separator or seq < 0:
+                raise ValueError
+        except ValueError:
+            return jsonify(ok=False, error="invalid_cursor"), 400
+        run, seq, items, reset, gap = bot_state.log_changes(run, seq)
+        return jsonify(cursor=f"{run}:{seq}", reset=reset, gap=gap,
+                       lines=[_redact(text) for _, text in items])
+
     @app.get("/settings")
     def settings_page():
         return render_template("dashboard.html", settings_count=SETTINGS_COUNT)

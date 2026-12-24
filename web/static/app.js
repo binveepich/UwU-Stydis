@@ -108,6 +108,8 @@
   var lastLevel = "INFO";
   var skipOnce = Object.create(null);
   var logFallbackTimer = null;
+  var logFallbackPending = false;
+  var logCursor = "";
   var logStream = null;
   var logLoad = 0;
   var activeLevelFilter = "ALL";
@@ -848,7 +850,8 @@
         } else {
           scrollBottom();
         }
-        openStream(doc.cursor || doc.last_seq);
+        logCursor = doc.cursor || String(doc.last_seq);
+        openStream(logCursor);
       });
   }
 
@@ -885,6 +888,7 @@
         if (data && data.line) {
           addLines([data.line]);
         }
+        if (ev.lastEventId) logCursor = ev.lastEventId;
       } catch (e) {
         /* Ignore malformed stream chunk */
       }
@@ -893,10 +897,9 @@
     es.onerror = function () {
       if (es === logStream) {
         logConnectionState("retry", "reconnecting…");
+        es.close();
         if (!logFallbackTimer) {
-          logFallbackTimer = setInterval(function () {
-            loadLines(FIRST_LINES, false).catch(function () {});
-          }, 5000);
+          logFallbackTimer = setInterval(pollLogFallback, 5000);
         }
       }
     };
@@ -910,6 +913,36 @@
       logConnectionState("retry", "reloading…");
       startLogViewer();
     });
+  }
+
+  function pollLogFallback() {
+    if (logFallbackPending) return;
+    if (!logCursor) {
+      logFallbackPending = true;
+      loadLines(FIRST_LINES, false).catch(function () {}).finally(function () { logFallbackPending = false; });
+      return;
+    }
+    var cursor = logCursor;
+    var stream = logStream;
+    logFallbackPending = true;
+    fetch("/api/logs/changes?after=" + encodeURIComponent(cursor), { cache: "no-store" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(function (doc) {
+        if (stream !== logStream || cursor !== logCursor || !logFallbackTimer) return;
+        if (doc.reset) {
+          return loadLines(Math.min(MAX_ROWS, Math.max(FIRST_LINES, rowsBox ? rowsBox.children.length : 0)), true)
+            .then(function () { addLines(["[Log history restarted; reloaded the latest lines.]"]); });
+        }
+        if (doc.gap) addLines(["[Some log lines were missed while the connection was unavailable.]"]);
+        addLines(doc.lines);
+        logCursor = doc.cursor;
+        openStream(logCursor);
+      })
+      .catch(function () {})
+      .finally(function () { logFallbackPending = false; });
   }
 
   function setAutoScroll(on) {

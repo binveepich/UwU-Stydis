@@ -196,6 +196,16 @@ def log_file_snapshot(n):
         return (*log_snapshot(n), _state["log_file"], _state["log_file_end"])
 
 
+def log_changes(run, seq):
+    """Return buffered events after a cursor, marking resets and overwritten events."""
+    with _lock:
+        reset = run != _log_run or seq > _seq
+        if reset:
+            return _log_run, _seq, [], True, False
+        gap = bool(_log and seq < _log[0][0] - 1)
+        return _log_run, _seq, [(number, text) for number, text in _log if number > seq], False, gap
+
+
 def close_log_streams():
     global _log_run
     with _cond:
