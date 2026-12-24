@@ -44,7 +44,7 @@ Bạn mới ghé lần đầu? Hãy mở **Preview**. Chế độ này dùng d�
 
 ### 🎒 Chuẩn bị
 
-1. **Tải dự án:** trên GitHub, bấm **Code** → **Download ZIP**, rồi giải nén.
+1. **Tải dự án:** mở [bản phát hành mới nhất](https://github.com/binveepich/UwU-Stydis/releases/latest), tải tệp `uwu-stydis-b….zip` trong mục **Assets**, rồi giải nén.
 2. **Cài Python 3.13** từ [python.org](https://www.python.org/downloads/). Nếu thấy ô **Add Python to PATH**, hãy đánh dấu ô đó.
 3. **Mở PowerShell đúng chỗ:** vào thư mục có tệp `preview_dashboard.py`, bấm vào thanh địa chỉ của File Explorer, gõ `powershell` rồi nhấn **Enter**.
 
