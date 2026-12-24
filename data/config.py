@@ -20,8 +20,8 @@ GEM_KIND_NAMES = ("hunt", "empower", "lucky", "special")
 NEW_KEY_DEFAULTS = {
     "log_level": "INFO",
     # p02
-    "auto_stop_minutes": 0,            # 0 = never stop by itself
-    "cooldowns": {f"{kind}_seconds": seconds for kind, seconds in COMMAND_COOLDOWN_MINIMUMS.items()},            # 0 = never stop by itself
+    "auto_stop_seconds": 0,            # 0 = never stop by itself
+    "cooldowns": {f"{kind}_seconds": seconds for kind, seconds in COMMAND_COOLDOWN_MINIMUMS.items()},
     "cli": {"verbose": False, "color": True},
     # p11: restored as a key (p03 had it, p09 hardcoded it)
     "reply_timeout_seconds": 10,       # seconds to wait for OwO's reply to one command (min 1), SETTINGS_GUIDE.md section 17
@@ -49,8 +49,8 @@ NEW_KEY_DEFAULTS = {
     "captcha": {"webhook_url": ""},             # p05b: Discord webhook for captcha events; "" = no notifications
     "deep_sleep": {                             # long work periods, each followed by a long sleep
         "enabled": False,
-        "work_minutes": [60, 180],
-        "sleep_minutes": [50, 120],
+        "work_seconds": [3600, 10800],
+        "sleep_seconds": [3000, 7200],
         "max_cycles": 0,                        # 0 = unlimited; N = stop by itself after N work+sleep cycles
     },
     "chat_exp": {                               # p04 chat exp (EM) rotation; renamed from em.* in p09
@@ -70,6 +70,10 @@ NEW_KEY_DEFAULTS = {
         "enabled": True,
         "port": 7270,
         "ip": "",                               # legacy display address retained for older settings files
+        "lan_enabled": False,
+        "lan_host": "",
+        "tls_cert": "",
+        "tls_key": "",
     },
     "log": {                                    # one log file per run: logs/bot_YYYY-MM-DD_HHMMSS.log
         "max_files": 20,                        # keep this many run logs, delete the oldest; 0 = keep all
@@ -155,8 +159,8 @@ CONFIG_SCHEMA = [
     {"section": "General", "keys": [
         _k("command_prefix", "Command prefix", "string", "owo ",
            "Prefix of every OwO command, space included (\"owo \" or \"o\")", True, max_length=12, validator="prefix"),
-        _k("auto_stop_minutes", "Auto-stop (minutes)", "int", 0,
-           "Stop by itself after N minutes (0 = never)", False, min=0, max=1440),
+        _k("auto_stop_seconds", "Auto-stop (seconds)", "float", 0,
+           "Stop after this many seconds (0 = off)", False, min=0, max=86400),
         *(_k(f"cooldowns.{kind}_seconds", f"{kind.replace('_', ' / ').title()} cooldown (seconds)", "float", minimum,
              "Minimum time between sends of this command. The server may require a longer wait.",
              False, min=minimum) for kind, minimum in COMMAND_COOLDOWN_MINIMUMS.items()),
@@ -181,11 +185,11 @@ CONFIG_SCHEMA = [
     {"section": "Deep Sleep", "keys": [
         _k("deep_sleep.enabled", "Deep sleep", "bool", False,
            "Long work periods, each followed by a long sleep", False),
-        _k("deep_sleep.work_minutes", "Deep work (minutes)", "list", [60, 180],
-           "Work period before a deep sleep: [min, max] minutes", False, item_type="int", length=2, min=1, max=1440,
+        _k("deep_sleep.work_seconds", "Deep work (seconds)", "list", [3600, 10800],
+           "Work period before deep sleep: [min, max] seconds", False, item_type="int", length=2, min=1, max=86400,
            ordered=True),
-        _k("deep_sleep.sleep_minutes", "Deep sleep (minutes)", "list", [50, 120],
-           "Deep sleep length: [min, max] minutes", False, item_type="int", length=2, min=1, max=1440, ordered=True),
+        _k("deep_sleep.sleep_seconds", "Deep sleep (seconds)", "list", [3000, 7200],
+           "Deep sleep length: [min, max] seconds", False, item_type="int", length=2, min=1, max=86400, ordered=True),
         _k("deep_sleep.max_cycles", "Deep sleep cycles", "int", 0,
            "Stop after N complete cycles (0 = no limit)", False, min=0, max=1000),
     ]},
@@ -428,6 +432,13 @@ def _delete_nested(data, dotted):
             break
 
 
+def _minutes_to_seconds(value):
+    seconds = float(value) * 60
+    if isinstance(value, bool) or not math.isfinite(seconds):
+        raise ValueError("invalid legacy duration")
+    return int(seconds) if seconds.is_integer() else seconds
+
+
 def _migrate_settings(data, report=None):
     """p09: moves the old settings.json keys to their new names and removes the unused and the hardcoded ones.
 
@@ -446,6 +457,23 @@ def _migrate_settings(data, report=None):
             _set_nested(data, "webhook.url", link.strip())
             renamed.append(("webhook.link", "webhook.url"))
         _delete_nested(data, "webhook.link")
+        changed = True
+    for old, new in (
+        ("auto_stop_minutes", "auto_stop_seconds"),
+        ("deep_sleep.work_minutes", "deep_sleep.work_seconds"),
+        ("deep_sleep.sleep_minutes", "deep_sleep.sleep_seconds"),
+    ):
+        if not _has_nested(data, old):
+            continue
+        if not _has_nested(data, new):
+            raw = _get_nested(data, old)
+            try:
+                value = [_minutes_to_seconds(item) for item in raw] if isinstance(raw, list) else _minutes_to_seconds(raw)
+                _set_nested(data, new, value)
+                renamed.append((old, new))
+            except (TypeError, ValueError, OverflowError):
+                log.warning("Invalid duration in %s; using the default for %s", old, new)
+        _delete_nested(data, old)
         changed = True
     for old, new in RENAMES:
         if not _has_nested(data, old):
@@ -506,7 +534,7 @@ class Config:
         self.stopped = False
 
         # p02: cli / auto stop (validated, never raise)
-        self.auto_stop_minutes = _number(self.get('auto_stop_minutes'), 0, 'auto_stop_minutes')
+        self.auto_stop_seconds = _number(self.get("auto_stop_seconds"), 0, "auto_stop_seconds")
         self.command_cooldowns = {
             kind: _number(self.get(f"cooldowns.{kind}_seconds"), minimum, f"cooldowns.{kind}_seconds", minimum)
             for kind, minimum in COMMAND_COOLDOWN_MINIMUMS.items()
@@ -633,16 +661,16 @@ class Config:
         if not isinstance(raw, dict):
             log.warning("'deep_sleep' in settings.json must be an object; deep sleep stays off")
             raw = {"enabled": False}
-        work = _pair(raw.get('work_minutes', default['work_minutes']), default['work_minutes'], 'deep_sleep.work_minutes')
-        sleep = _pair(raw.get('sleep_minutes', default['sleep_minutes']), default['sleep_minutes'], 'deep_sleep.sleep_minutes')
+        work = _pair(raw.get('work_seconds', default['work_seconds']), default['work_seconds'], 'deep_sleep.work_seconds')
+        sleep = _pair(raw.get('sleep_seconds', default['sleep_seconds']), default['sleep_seconds'], 'deep_sleep.sleep_seconds')
         if work[0] <= 0 or sleep[0] <= 0:
-            log.warning("'deep_sleep' minutes must be above 0; using the defaults")
-            work, sleep = tuple(map(float, default['work_minutes'])), tuple(map(float, default['sleep_minutes']))
+            log.warning("'deep_sleep' durations must be above 0 seconds; using the defaults")
+            work, sleep = tuple(map(float, default['work_seconds'])), tuple(map(float, default['sleep_seconds']))
         max_cycles = int(_number(raw.get('max_cycles', 0), 0, 'deep_sleep.max_cycles'))
         return {
             "enabled": _flag(raw.get('enabled', False), False, 'deep_sleep.enabled'),
-            "work_minutes": work,
-            "sleep_minutes": sleep,
+            "work_seconds": work,
+            "sleep_seconds": sleep,
             "max_cycles": max_cycles,
         }
 

@@ -2,7 +2,7 @@
 
 OwO-Dusk sends it at start-up (client.py:1161-1171, 1342-1343) and reads the balance from the reply
 (others.py:136-150). Here it runs once after the first hunt (ready when the first hunt was sent) and then every
-CASH_INTERVAL_MINUTES (0 = only once). The reply goes to bot.note_cowoncy(balance=...): the first balance is the start of
+CASH_INTERVAL_SECONDS (0 = only once). The reply goes to bot.note_cowoncy(balance=...): the first balance is the start of
 the run (cowoncy_initial), every later one replaces the estimate. Between two checks the estimate moves: a hunt takes
 HUNT_COST_COWONCY (modules/hunt.py), daily and sell add what they bring (modules/daily.py, modules/sell.py).
 """
@@ -20,7 +20,7 @@ ui = cli("cash")
 
 REPLY_RETRY_WAIT = 4.0       # extra wait when the first reply is not the balance
 FIRST_DELAY = (20.0, 40.0)   # after the first hunt cycle (ready_fn), the first check comes this soon
-CASH_INTERVAL_MINUTES = 60   # `owo cash` every this many minutes; 0 = once only (p09: was a settings key)
+CASH_INTERVAL_SECONDS = 3600   # `owo cash` every this many seconds; 0 = once only (p09: was a settings key)
 
 
 class CashModule:
@@ -38,10 +38,10 @@ class CashModule:
             ready_fn=lambda: bot.state.session_count("hunt") >= 1))     # p11: after the first hunt (was: the first battle)
 
     def _interval(self):
-        minutes = float(CASH_INTERVAL_MINUTES or 0)
-        if minutes <= 0:
+        seconds = float(CASH_INTERVAL_SECONDS or 0)
+        if seconds <= 0:
             return None                     # once only
-        return random.uniform(0.9, 1.1) * minutes * 60.0
+        return random.uniform(0.9, 1.1) * seconds
 
     def run(self):
         bot = self.bot

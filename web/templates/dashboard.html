@@ -43,11 +43,16 @@
         <button type="button" class="tab-btn" id="tab-btn-settings" role="tab" aria-selected="false" aria-controls="view-settings" data-tab="settings">
           <span class="tab-icon" aria-hidden="true">⚙️</span>
           <span class="tab-label">Settings</span>
-          <span class="tab-count" id="settings-count">42</span>
+          <span class="tab-count" id="settings-count">{{ settings_count }}</span>
         </button>
       </nav>
 
       <div class="header-actions">
+        {% if config.LAN_DASHBOARD %}
+        <form action="{{ url_for('logout') }}" method="post">
+          <button class="tab-btn" type="submit">Sign out</button>
+        </form>
+        {% endif %}
         <div class="header-uptimes">
           <span class="sub-label">Uptime</span>
           <strong id="uptime">—</strong>
@@ -210,6 +215,7 @@
               <div class="kv"><dt>Sleep</dt><dd id="i-sleep">—</dd></div>
               <div class="kv"><dt>Deep sleep</dt><dd id="i-deep">—</dd></div>
               <div class="kv"><dt>AutoStop</dt><dd id="i-autostop">—</dd></div>
+              <div class="kv kv-wide"><dt>Last command timing</dt><dd id="i-command-timing">—</dd></div>
               <div class="kv"><dt>Captcha</dt><dd id="i-captcha">—</dd></div>
               <div class="kv"><dt>Channel</dt>
                 <dd class="copyable-cell">
@@ -271,6 +277,7 @@
             </div>
           </div>
 
+          <p id="log-gap-warning" class="log-gap-warning" role="alert" hidden>Some log lines were missed while the connection was unavailable. Load more history to check the log file.</p>
           <div class="log" id="log" role="log" aria-live="off" tabindex="0">
             <div id="log-rows"></div>
           </div>
@@ -286,7 +293,7 @@
       <div class="settings-control-bar">
         <div class="cat-pill-nav" id="category-nav" role="tablist" aria-label="Setting Categories">
           <button type="button" class="cat-pill active" data-category="all">
-            All <span class="cat-badge" id="cat-count-all">42</span>
+            All <span class="cat-badge" id="cat-count-all">{{ settings_count }}</span>
           </button>
           <button type="button" class="cat-pill" data-category="general">General</button>
           <button type="button" class="cat-pill" data-category="sleep">Sleep</button>
@@ -297,7 +304,7 @@
 
         <div class="setting-search-wrap">
           <span class="search-ico" aria-hidden="true">🔍</span>
-          <input type="search" id="setting-search" class="setting-search-input" placeholder="Search 42 settings (e.g. interval, tier, boss, webhook)..." autocomplete="off" spellcheck="false">
+          <input type="search" id="setting-search" class="setting-search-input" placeholder="Search {{ settings_count }} settings (e.g. interval, tier, boss, webhook)..." autocomplete="off" spellcheck="false">
           <button type="button" id="btn-clear-setting-search" class="btn-clear-search" hidden title="Clear search">&times;</button>
         </div>
       </div>

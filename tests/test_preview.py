@@ -36,6 +36,10 @@ class PreviewTest(unittest.TestCase):
                     self.assertEqual(response.status_code, 200)
                     self.assertTrue(response.data)
 
+    def test_page_shows_the_current_number_of_settings(self):
+        with self.client.get("/") as response:
+            self.assertIn(("Search %d settings" % len(self.settings())).encode(), response.data)
+
     def test_status_and_recent_logs_are_seeded(self):
         status = self.client.get("/api/status")
         self.assertEqual(status.status_code, 200)

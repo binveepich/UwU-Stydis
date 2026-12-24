@@ -1,97 +1,184 @@
-# UwU-Stydis
+<div align="center">
 
-**Theo dõi một phiên OwO qua dashboard ngay trên trình duyệt.** UwU-Stydis là dự án Python có bảng tổng quan, nhật ký và trang cài đặt. Nếu bạn chỉ muốn xem giao diện hoạt động như thế nào, hãy bắt đầu với **Preview**: dữ liệu được mô phỏng, không cần đăng nhập Discord hay cung cấp token.
+![UwU-Stydis: dashboard theo dõi một phiên OwO](docs/images/banner.png)
 
-![Minh họa các bước mở Stydis Preview trong PowerShell](docs/images/mo-preview.gif)
+# 🐾 UwU-Stydis
 
-> Hình động là minh họa, không phải bản ghi màn hình. Các dòng và số liệu trong Preview là dữ liệu giả.
+**Theo dõi một phiên OwO qua dashboard ngay trên trình duyệt** ✨
 
-## Bạn có thể làm gì?
+![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-PowerShell-0078D4)
+![Flask](https://img.shields.io/badge/Flask-3.1-000000?logo=flask)
+[![Giấy phép GPLv3](https://img.shields.io/badge/License-GPLv3-34d399)](LICENSE)
 
-- Xem **Overview & Console**: trạng thái phiên mẫu, số liệu và nhật ký cập nhật trực tiếp.
-- Vào **Settings** để thử thay đổi, lưu và khôi phục cài đặt mẫu. Thay đổi chỉ được giữ trong bộ nhớ khi Preview đang chạy.
-- Tìm hiểu cách dự án tổ chức lịch tác vụ, hàng đợi lệnh và giao diện dashboard.
+[🚀 Chạy thử](#-chạy-thử-trong-3-bước) · [🎨 Giao diện](#-khám-phá-giao-diện) · [🧩 Cách hoạt động](#-cách-hoạt-động) · [🛟 Gặp sự cố](#-gặp-sự-cố) · [📚 Cài đặt chi tiết](SETTINGS_GUIDE.md)
 
-![Minh họa các khu vực Overview, Console và Settings](docs/images/kham-pha-dashboard.gif)
+</div>
 
-## Bắt đầu: chạy thử trên Windows
+---
 
-Bạn không cần biết lập trình. Hãy làm lần lượt các bước dưới đây trên máy tính Windows có kết nối Internet. Hướng dẫn sử dụng Python **3.13** và PowerShell; chưa được xác nhận trên máy cài đặt sạch.
+## 👋 Stydis là gì?
 
-### 1. Tải dự án
+UwU-Stydis là dự án Python gom trạng thái, số liệu, nhật ký và cài đặt của **một phiên OwO** vào một trang web chạy trên máy bạn.
 
-1. Trên trang GitHub của dự án, bấm nút màu xanh **Code** → **Download ZIP**.
-2. Mở thư mục **Downloads**, nhấp chuột phải vào tệp ZIP vừa tải → **Extract All… / Giải nén tất cả** → **Extract / Giải nén**.
-3. Mở thư mục vừa giải nén. Đây là thư mục có các tệp `README.md`, `requirements.txt` và `preview_dashboard.py`.
+Bạn mới ghé lần đầu? Hãy mở **Preview**. Chế độ này dùng dữ liệu giả nên bạn **không cần đăng nhập Discord, không cần token** và không có lệnh thật nào được gửi đi. 🎈
 
-### 2. Cài Python
+![Dashboard chuyển qua các trạng thái, trang Cài đặt và giao diện sáng](docs/images/demo.png)
 
-1. Tải Python 3.13 cho Windows từ [python.org](https://www.python.org/downloads/).
-2. Mở tệp cài đặt. Nếu thấy ô **Add Python to PATH**, hãy đánh dấu trước khi chọn **Install Now**.
-3. Cài xong, đóng cửa sổ PowerShell đang mở (nếu có) rồi mở lại ở bước tiếp theo.
+<sub>📸 Các ảnh giao diện trong README được chụp từ Preview. Mọi con số và dòng nhật ký đều là dữ liệu giả.</sub>
 
-### 3. Mở PowerShell trong thư mục dự án
+## ✨ Có gì bên trong?
 
-Trong thư mục chứa `preview_dashboard.py`, bấm vào **thanh địa chỉ** ở đầu cửa sổ File Explorer, gõ `powershell` rồi nhấn **Enter**. Một cửa sổ màu xanh hoặc đen sẽ mở ra; hãy để cửa sổ này mở trong suốt lúc chạy thử.
+| | Tính năng | Bạn nhận được |
+| :---: | --- | --- |
+| 📊 | **Tổng quan** | Hunt, Battle, Pray / Curse, Cowoncy, Gems và Guild Boss trên một màn hình |
+| 🖥️ | **Nhật ký trực tiếp** | Dòng mới tự hiện, lọc theo mức, tìm theo từ khóa và xuất ra tệp |
+| 🚦 | **Trạng thái rõ ràng** | Biết phiên đang chạy, đang nghỉ hay cần bạn kiểm tra |
+| ⏱️ | **Đo thời gian lệnh** | Xem lệnh gần nhất chờ hàng đợi, gửi đi và nhận phản hồi mất bao lâu |
+| ⚙️ | **Cài đặt trên web** | Tìm, chỉnh và lưu tùy chọn theo từng nhóm |
+| 🌗 | **Sáng và tối** | Đổi giao diện bằng một nút, hiển thị được trên màn hình nhỏ |
 
-### 4. Chuẩn bị chương trình
+## 🚀 Chạy thử trong 3 bước
 
-Sao chép từng dòng bên dưới, dán vào PowerShell bằng chuột phải hoặc **Ctrl + V**, sau đó nhấn **Enter**. Đợi dòng trước chạy xong và dấu nhắc xuất hiện trở lại rồi mới chạy dòng tiếp theo.
+![Ba bước: tạo môi trường, cài thành phần, mở Preview](docs/images/quickstart.png)
+
+### 🎒 Chuẩn bị
+
+1. **Tải dự án:** trên GitHub, bấm **Code** → **Download ZIP**, rồi giải nén.
+2. **Cài Python 3.13** từ [python.org](https://www.python.org/downloads/). Nếu thấy ô **Add Python to PATH**, hãy đánh dấu ô đó.
+3. **Mở PowerShell đúng chỗ:** vào thư mục có tệp `preview_dashboard.py`, bấm vào thanh địa chỉ của File Explorer, gõ `powershell` rồi nhấn **Enter**.
+
+Sau đó chạy lần lượt từng lệnh. Đợi lệnh trước xong rồi mới chạy lệnh tiếp theo.
+
+### 1️⃣ Tạo môi trường riêng
 
 ```powershell
 py -3.13 -m venv .venv
 ```
 
-Dòng đầu tạo một thư mục môi trường riêng cho chương trình. Tiếp theo, tải và cài các thành phần cần thiết:
+### 2️⃣ Cài các thành phần
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Bước này cần Internet và có thể mất vài phút. Bạn chỉ cần làm lại bước 4 khi thiết lập một bản tải mới hoặc khi cần cài lại các thành phần.
-
-### 5. Mở dashboard
+### 3️⃣ Mở dashboard 🎉
 
 ```powershell
 .\.venv\Scripts\python.exe preview_dashboard.py
 ```
 
-Trình duyệt thường sẽ tự mở. Nếu không, mở Chrome hoặc Edge và truy cập **[http://127.0.0.1:7270](http://127.0.0.1:7270)** trên cùng máy tính. Hãy giữ cửa sổ PowerShell mở để dashboard tiếp tục hoạt động.
+Trình duyệt thường tự mở. Nếu không, hãy vào **[http://127.0.0.1:7270](http://127.0.0.1:7270)** trên cùng máy đó.
 
-Muốn dừng, quay lại cửa sổ PowerShell và nhấn **Ctrl + C**. Lần sau, mở PowerShell trong thư mục dự án và chạy lại lệnh ở bước 5; không cần cài lại nếu thư mục `.venv` vẫn còn.
+> [!TIP]
+> Giữ cửa sổ PowerShell mở khi đang xem. Nhấn **Ctrl + C** để dừng. Lần sau, bạn chỉ cần chạy lại bước 3️⃣.
 
-## Nếu gặp sự cố
+## 🎨 Khám phá giao diện
 
-| Hiện tượng | Cách xử lý |
-| --- | --- |
-| `py` không được nhận diện hoặc không tìm thấy Python 3.13 | Cài Python 3.13, đóng và mở lại PowerShell, rồi thử lại từ bước 4. |
-| Không tìm thấy `requirements.txt` hoặc `preview_dashboard.py` | Bạn có thể đang mở PowerShell sai thư mục. Quay lại bước 3 và kiểm tra các tệp trong thư mục dự án. |
-| Lỗi khi cài các thành phần | Kiểm tra kết nối Internet và chạy lại lệnh cài đặt ở bước 4. |
-| Không mở được trang | Kiểm tra PowerShell còn đang chạy và mở đúng địa chỉ hiển thị trong cửa sổ đó. |
-| Cổng 7270 đang được sử dụng | Chạy `.\.venv\Scripts\python.exe preview_dashboard.py --port 8080` rồi mở [http://127.0.0.1:8080](http://127.0.0.1:8080). |
+### 🗺️ Bản đồ dashboard
 
-## Về chế độ chạy với tài khoản thật
+![Dashboard được đánh số từ 1 đến 6](docs/images/tour.png)
 
-Preview không kết nối Discord và không gửi lệnh thật. Mã ứng dụng trong `main.py` là luồng selfbot sử dụng tài khoản người dùng; [Discord cấm tự động hóa tài khoản người dùng](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots) và việc đó có thể khiến tài khoản bị xử lý. Hãy dùng Preview để trải nghiệm giao diện. Không chia sẻ token, tệp cấu hình cá nhân hoặc nhật ký có chứa thông tin nhạy cảm.
+| Số | Khu vực | Xem gì ở đây? |
+| :---: | --- | --- |
+| **1** | 🚦 Trạng thái | Phiên đang làm gì và còn bao lâu thì tự dừng |
+| **2** | 📊 Số liệu | Số lượt, tốc độ mỗi giờ, Cowoncy và số cảnh báo |
+| **3** | ⏱️ Thời gian | Thời gian hoạt động so với thời gian nghỉ |
+| **4** | 🛰️ Phiên | Kênh, Gems, thời gian xử lý lệnh gần nhất và địa chỉ dashboard |
+| **5** | 🖥️ Nhật ký | Những gì vừa xảy ra, cảnh báo và lỗi được tô màu |
+| **6** | 🧭 Chuyển trang | Đổi giữa **Overview & Console** và **Settings** |
 
-Tệp [settings.json.example](settings.json.example) là cấu hình mẫu. [Hướng dẫn cài đặt chi tiết](SETTINGS_GUIDE.md) giải thích các nhóm tùy chọn và thời điểm có hiệu lực. Dashboard mặc định chỉ lắng nghe trên `127.0.0.1`.
+### 🚦 Nhìn là biết phiên đang làm gì
+
+![Bốn trạng thái: nghỉ ngắn, nghỉ dài, cần xác minh và tạm dừng](docs/images/states.png)
+
+Khi gặp yêu cầu xác minh, ứng dụng dừng gửi lệnh và thông báo để bạn tự xử lý.
+
+### 🖥️ Nhật ký trực tiếp
+
+![Nhật ký có bộ lọc mức độ, ô tìm kiếm và nút xuất tệp](docs/images/console.png)
+
+### ⚙️ Cài đặt dễ tìm
+
+![Trang Settings với các nhóm tùy chọn và ô tìm kiếm](docs/images/settings.png)
+
+Trong Preview, bạn cứ thoải mái thử. Thay đổi chỉ nằm trong bộ nhớ và mất khi đóng chương trình. 🧪
 
 <details>
-<summary>Thông tin bổ sung cho người phát triển</summary>
+<summary><b>🌗 Xem giao diện sáng và tối</b></summary>
 
-- [main.py](main.py) kết nối [scheduler](core/scheduler.py), [hàng đợi](core/transport.py), [bộ đọc phản hồi](core/replies.py) và [các tác vụ](modules).
-- [data/config.py](data/config.py) mô tả và xác thực cấu hình; [web/bot_state.py](web/bot_state.py) lưu trạng thái và bộ đệm log; [web/server.py](web/server.py) phục vụ dashboard.
-- [preview_dashboard.py](preview_dashboard.py) tạo dữ liệu giả cho giao diện. Khi nhận cảnh báo xác minh trong luồng ứng dụng, chương trình tạm dừng gửi lệnh và thông báo cho người vận hành.
+| ☀️ Sáng | 🌙 Tối |
+| :---: | :---: |
+| ![Dashboard giao diện sáng](docs/images/overview-light.png) | ![Dashboard giao diện tối](docs/images/overview-dark.png) |
 
-Chạy kiểm thử cục bộ với dữ liệu giả:
+</details>
+
+<details>
+<summary><b>📱 Xem trên màn hình điện thoại</b></summary>
+
+![Dashboard ở kích thước điện thoại](docs/images/phones.png)
+
+Ảnh mô phỏng kích thước điện thoại. Preview chỉ mở được trên máy đang chạy nó. Với ứng dụng chính, truy cập từ thiết bị khác cần bật chế độ LAN có HTTPS và mật khẩu theo [hướng dẫn cài đặt](SETTINGS_GUIDE.md).
+
+</details>
+
+## 🧩 Cách hoạt động
+
+![Luồng dữ liệu của Preview và của ứng dụng](docs/images/flow.png)
+
+Preview đưa dữ liệu giả thẳng vào dashboard. Ứng dụng chính chọn việc đến hạn, xếp lệnh vào hàng đợi, đọc phản hồi rồi cập nhật trạng thái.
+
+## 🛟 Gặp sự cố?
+
+| 😵 Hiện tượng | 💡 Cách xử lý |
+| --- | --- |
+| Không nhận lệnh `py` hoặc không thấy Python 3.13 | Cài Python 3.13, đóng rồi mở lại PowerShell |
+| Không tìm thấy `requirements.txt` hoặc `preview_dashboard.py` | Mở lại PowerShell trong đúng thư mục chứa hai tệp này |
+| Lỗi khi cài thành phần | Kiểm tra Internet rồi chạy lại bước 2️⃣ |
+| Không mở được trang | Kiểm tra PowerShell còn chạy và mở đúng địa chỉ được in ra |
+| Cổng 7270 đang bận | Thêm `--port 8080` vào cuối lệnh ở bước 3️⃣, rồi mở [http://127.0.0.1:8080](http://127.0.0.1:8080) |
+
+## 🔐 Trước khi dùng tài khoản thật
+
+> [!WARNING]
+> `main.py` là luồng selfbot dùng tài khoản người dùng. [Discord cấm tự động hóa tài khoản người dùng](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots), nên tài khoản có thể bị xử lý. Hãy dùng Preview nếu bạn chỉ muốn xem giao diện.
+
+- 🙈 Không chia sẻ token, tệp `settings.json` hoặc nhật ký có thông tin nhạy cảm.
+- 🏠 Dashboard mặc định chỉ mở trên chính máy bạn, tại `127.0.0.1`.
+- 📄 [settings.json.example](settings.json.example) là cấu hình mẫu, còn [SETTINGS_GUIDE.md](SETTINGS_GUIDE.md) giải thích từng tùy chọn.
+
+## 🛠️ Dành cho người phát triển
+
+<details>
+<summary><b>📁 Cấu trúc mã nguồn</b></summary>
+
+| Đường dẫn | Vai trò |
+| --- | --- |
+| [preview_dashboard.py](preview_dashboard.py) | Chạy dashboard bằng dữ liệu giả |
+| [main.py](main.py) | Điểm vào của ứng dụng chính |
+| [core/](core) | [Scheduler](core/scheduler.py), [hàng đợi](core/transport.py), [đọc phản hồi](core/replies.py) và nhật ký |
+| [modules/](modules) | Từng tác vụ như Hunt, Pray, Gems |
+| [data/config.py](data/config.py) | Mô tả và kiểm tra cấu hình |
+| [web/](web) | [Máy chủ](web/server.py), [trạng thái](web/bot_state.py) và giao diện |
+| [tests/](tests) | Kiểm thử bằng dữ liệu giả |
+
+Hunt và Battle có cooldown riêng, tối thiểu 15 giây. Pray và Curse dùng chung cooldown, tối thiểu 300 giây.
+
+</details>
+
+<details>
+<summary><b>🧪 Chạy kiểm thử</b></summary>
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install pytest
+```
+
+```powershell
 .\.venv\Scripts\python.exe tools/check.py
 ```
 
 </details>
 
-## Nguồn và giấy phép
+## 💚 Nguồn và giấy phép
 
-UwU-Stydis là fork của [discord-selfbot-owo-bot của ahihiyou20](https://github.com/ahihiyou20/discord-selfbot-owo-bot). Mã được phát hành theo [GNU GPLv3](LICENSE).
+UwU-Stydis là fork của [discord-selfbot-owo-bot](https://github.com/ahihiyou20/discord-selfbot-owo-bot) do **ahihiyou20** phát triển. Mã được phát hành theo [GNU GPLv3](LICENSE).

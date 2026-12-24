@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Sign in · Stydis</title>
+  <style>
+    body { font: 1rem system-ui, sans-serif; margin: 0; min-height: 100svh; display: grid; place-items: center; }
+    main { box-sizing: border-box; padding: 1.5rem; width: min(100%, 25rem); }
+    form { display: grid; gap: .75rem; }
+    input, button { font: inherit; padding: .65rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Stydis LAN dashboard</h1>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="{{ url_for('lan_login') }}">
+      <label for="password">Dashboard password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+      <button type="submit">Sign in</button>
+    </form>
+  </main>
+</body>
+</html>

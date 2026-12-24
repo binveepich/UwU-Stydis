@@ -131,7 +131,11 @@ def populate_fake_data(port):
         gems_active=["hunt", "empower", "lucky"],
         gems_wanted=["hunt", "empower", "lucky"],
         captcha_last_event={"event": "resolved", "at": now - 1800},
-        autostop_minutes=120,
+        autostop_seconds=7200,
+        command_timing={
+            "kind": "hunt", "queue_seconds": 0.46, "request_seconds": 0.17,
+            "reply_seconds": 0.82, "retry_seconds": 0, "attempts": 1,
+        },
         autostop_deadline=now + 4077,
         channel_id="123456789",
         prefix="owo ",

@@ -1,4 +1,4 @@
-"""autoStop: stop the whole bot after N minutes (settings 'auto_stop_minutes' or the CLI flag --max-runtime).
+"""autoStop: stop the whole bot after N seconds (auto_stop_seconds or --max-runtime-seconds).
 
 When the time is up: log it, stop scheduler + sender + gateway, let main exit with code 0. If the process is still
 alive `grace` seconds later it ends with os._exit(0) (a normal exit can hang on worker threads - the OwO-Dusk lesson).
@@ -24,8 +24,8 @@ def hard_exit(code):
 
 
 class AutoStop:
-    def __init__(self, minutes, on_stop, grace=10.0, exit_fn=hard_exit):
-        self.minutes = float(minutes)
+    def __init__(self, seconds, on_stop, grace=10.0, exit_fn=hard_exit):
+        self.seconds = float(seconds)
         self.on_stop = on_stop            # callable(reason): stops the bot
         self.grace = float(grace)
         self.exit_fn = exit_fn
@@ -36,9 +36,9 @@ class AutoStop:
 
     def start(self, started_at=None):
         started_at = time.monotonic() if started_at is None else started_at
-        self.deadline = started_at + self.minutes * 60.0
+        self.deadline = started_at + self.seconds
         stop_clock = time.strftime("%H:%M:%S", time.localtime(time.time() + (self.deadline - time.monotonic())))
-        ui.info("autoStop on: the bot stops at %s (after %s min)" % (stop_clock, ("%g" % self.minutes)))
+        ui.info("autoStop on: the bot stops at %s (after %s s)" % (stop_clock, ("%g" % self.seconds)))
         self._thread = threading.Thread(target=self._run, name="autostop", daemon=True)
         self._thread.start()
         return self
@@ -54,8 +54,8 @@ class AutoStop:
             if self._cancel.wait(min(remaining, 1.0)):
                 return
         self.fired.set()
-        log.info("autoStop: reached %g min, stopping", self.minutes)
-        ui.info("autoStop: reached %g min, stopping" % self.minutes)
+        log.info("autoStop: reached %g s, stopping", self.seconds)
+        ui.info("autoStop: reached %g s, stopping" % self.seconds)
         try:
             self.on_stop("autoStop")
         except Exception:

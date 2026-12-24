@@ -1,6 +1,7 @@
 import os
 import sys
 import argparse
+import math
 import importlib.util
 
 # The project folder must come first so the VENDORED discum/ is imported, not a pip package.
@@ -71,7 +72,7 @@ autostop = None
 dashboard = None            # p08: web.server.DashboardServer (daemon thread) or None
 _shutting_down = False
 _summary_printed = False
-_max_runtime_arg = None     # --max-runtime (minutes), for the exit line
+_max_runtime_arg = None     # CLI runtime override in seconds
 log = get_logger("main")
 ui_system = cli("system")
 
@@ -108,22 +109,28 @@ def flash_window():
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="OwO farming bot (one account, one channel)")
-    p.add_argument("--max-runtime", type=float, default=None, metavar="MINUTES",
-                   help="stop the bot by itself after MINUTES (overrides auto_stop_minutes in settings.json)")
+    runtime = p.add_mutually_exclusive_group()
+    runtime.add_argument("--max-runtime-seconds", type=float, metavar="SECONDS",
+                         help="stop the bot after this many seconds (overrides auto_stop_seconds)")
+    runtime.add_argument("--max-runtime", type=float, metavar="MINUTES",
+                         help="legacy alias accepting minutes")
     args = p.parse_args(argv)
-    if args.max_runtime is not None and args.max_runtime <= 0:
-        p.error("--max-runtime must be greater than 0")
+    if args.max_runtime is not None:
+        args.max_runtime_seconds = 60 * args.max_runtime
+    if args.max_runtime_seconds is not None and (not math.isfinite(args.max_runtime_seconds)
+                                                  or args.max_runtime_seconds <= 0):
+        p.error("runtime must be finite and greater than 0")
     return args
 
 
 def exit_reason(bot):
-    """The `Exit:` line of the summary: autoStop / --max-runtime with its minutes, else the stop reason."""
+    """The `Exit:` line of the summary: autoStop or CLI runtime in seconds, else the stop reason."""
     reason = bot.stop_reason if bot is not None else None
     if reason == "autoStop":
         if _max_runtime_arg is not None:
-            return "--max-runtime (%g min)" % _max_runtime_arg
-        minutes = getattr(config, "auto_stop_minutes", 0)
-        return "autoStop (%g min)" % minutes if minutes else "autoStop"
+            return "--max-runtime-seconds (%g s)" % _max_runtime_arg
+        seconds = getattr(config, "auto_stop_seconds", 0)
+        return "autoStop (%g s)" % seconds if seconds else "autoStop"
     return str(reason or "stopped")
 
 
@@ -145,11 +152,9 @@ def apply_hot_settings(bot, cfg):
 def notify_start(bot, cfg, max_runtime=None):
     """p12: the start webhook (after READY and the dashboard). Never raises."""
     try:
-        snap = bot_state.get_state()
-        port, ip = snap.get("dashboard_port"), snap.get("dashboard_ip")
-        dash = ("http://%s:%s" % (ip, port)) if (ip and port) else None
-        minutes = max_runtime if max_runtime is not None else (getattr(cfg, "auto_stop_minutes", 0) or None)
-        autostop = ("%g min" % minutes) if minutes else None
+        dash = dashboard.url if dashboard is not None else None
+        seconds = max_runtime if max_runtime is not None else (getattr(cfg, "auto_stop_seconds", 0) or None)
+        autostop = ("%g s" % seconds) if seconds else None
         _webhook.send_event(*_webhook.start_message(getattr(cfg, "channel", None), dash, autostop))
     except Exception:
         log.exception("start webhook failed")
@@ -232,7 +237,7 @@ def wait_for_ready(bot, t_start):
     next_report = READY_WAIT_STEP
     while not bot.gate.ready_event.wait(1.0):
         if bot.stop_reason:
-            sys.exit(bot.exit_code or 1)
+            sys.exit(bot.exit_code if bot.exit_code is not None else 1)
         if bot.gateway_thread is not None and not bot.gateway_thread.is_alive():
             gw = bot.discord_bot.gateway
             log.error("gateway stopped before READY (state=%s, fatal=%s, last close=%s)",
@@ -310,7 +315,7 @@ def main(argv=None):
     global config, bot_instance, autostop, _max_runtime_arg
 
     args = parse_args(argv)
-    _max_runtime_arg = args.max_runtime
+    _max_runtime_arg = args.max_runtime_seconds
     t_main = time.time()
     if sys.stdout.isatty():
         system('cls' if name == 'nt' else 'clear')
@@ -358,8 +363,8 @@ def main(argv=None):
         log.exception("could not create the bot instance")
         sys.exit(1)
     log.info("bot instance created in %.1f s", time.time() - t0)
-    print_info_block(config, config.cli_color, bot=bot_instance, max_runtime=args.max_runtime)
-    bot_state.set_run_info(config, bot_instance, args.max_runtime, started_at=bot_instance.start_time)    # p08
+    print_info_block(config, config.cli_color, bot=bot_instance, max_runtime=args.max_runtime_seconds)
+    bot_state.set_run_info(config, bot_instance, args.max_runtime_seconds, started_at=bot_instance.start_time)    # p08
     launch_dashboard(config)                                                                              # p08
     config.on_reload(lambda cfg: apply_hot_settings(bot_instance, cfg))   # p13: saved settings reach the running bot
 
@@ -371,6 +376,10 @@ def main(argv=None):
     try:
         bot_instance.events.connect()
         t_gateway = time.time()
+        runtime_seconds = args.max_runtime_seconds if args.max_runtime_seconds is not None else config.auto_stop_seconds
+        if runtime_seconds:
+            bot_state.update_many(autostop_seconds=runtime_seconds, autostop_deadline=t_gateway + runtime_seconds)
+            autostop = AutoStop(runtime_seconds, lambda reason: bot_instance.request_stop(reason, 0)).start()
         bot_instance.start_gateway_thread()   # gateway first; the scheduler waits for READY
         log.info("gateway started, waiting for READY...")
 
@@ -394,15 +403,9 @@ def main(argv=None):
         ui_system.info("ready as %s (%s) | modules: %s" % (user.get('username', '?'), user.get('id', '?'),
                                                          ", ".join(bot_instance.events.enabled_modules()) or "none"))
 
-        minutes = args.max_runtime if args.max_runtime is not None else (config.auto_stop_minutes or None)
-        if minutes:
-            autostop = AutoStop(minutes, lambda reason: bot_instance.request_stop(reason, 0))
-            autostop.start(started_at=time.monotonic())
-            bot_state.update_many(autostop_minutes=minutes, autostop_deadline=time.time() + float(minutes) * 60.0)   # p08
-
         if bot_instance.start_scheduler_once(ready_time):
             log.info("scheduler started %.1f s after READY (total start-up %.1f s)", time.time() - ready_time, time.time() - t_main)
-            notify_start(bot_instance, config, args.max_runtime)     # p12: the start webhook
+            notify_start(bot_instance, config, args.max_runtime_seconds)     # p12: the start webhook
 
         supervise(bot_instance)
 
@@ -420,6 +423,11 @@ def main(argv=None):
         flash_window()
         bot_instance.stop()
         sys.exit(1)
+    finally:
+        if autostop is not None and not autostop.fired.is_set():
+            autostop.cancel()
+        if dashboard is not None:
+            dashboard.shutdown()
 
 
 if __name__ == "__main__":

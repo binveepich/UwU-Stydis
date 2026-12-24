@@ -9,9 +9,8 @@ comes from `web.bot_state` (pushed by the bot) and from the run's log file.
 
 Nothing here can show the token: the account is the fixed text MASKED_ACCOUNT, the only free text (log lines, info rows)
 goes through core.log.redact() once more on its way out. The application launches this dashboard on loopback.
-With dashboard.password set, changing settings requires that password.
+On loopback, dashboard.password protects writes when configured. LAN mode requires an HTTPS session.
 """
-import collections
 import hmac
 import ipaddress
 import json
@@ -24,8 +23,9 @@ import threading
 import time
 from datetime import datetime
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request, session
 
+from data.config import CONFIG_SCHEMA
 from web import bot_state
 
 DEFAULT_PORT = 7270
@@ -195,11 +195,11 @@ def _detect_lan_ip():
     return detect_lan_ip_details()[0]
 
 
-def _dashboard_url(ip, port):
-    """http://192.168.1.100:7270 once an address is known; None while it is not."""
+def _dashboard_url(ip, port, scheme="http"):
+    """Dashboard URL once the listening address is known."""
     if not ip or ip == UNDETECTED or not port:
         return None
-    return "http://%s:%d" % (ip, int(port))
+    return "%s://%s:%d" % (scheme, ip, int(port))
 
 
 def fmt_hm(seconds):
@@ -217,7 +217,7 @@ def _iso(ts):
         return None
 
 
-def build_status(now=None):
+def build_status(now=None, scheme="http"):
     """The /api/status document. Pure: reads bot_state, takes the clock as a parameter (tests)."""
     now = time.time() if now is None else now
     s = bot_state.get_state()
@@ -247,10 +247,10 @@ def build_status(now=None):
     if isinstance(last, dict):
         captcha["last_event"] = {"event": last.get("event"), "at": _iso(last.get("at"))}
 
-    minutes = float(s.get("autostop_minutes") or 0)
+    runtime = max(0.0, float(s.get("autostop_seconds") or 0))
     deadline = float(s.get("autostop_deadline") or 0)
-    autostop = {"enabled": minutes > 0, "minutes": minutes if minutes > 0 else 0, "remaining_seconds": None}
-    if minutes > 0 and deadline > 0 and s["state"] != "stopped":
+    autostop = {"enabled": runtime > 0, "seconds": runtime, "remaining_seconds": None}
+    if runtime > 0 and deadline > 0 and s["state"] != "stopped":
         autostop["remaining_seconds"] = max(0, int(round(deadline - now)))
 
     log_file = s.get("log_file")
@@ -268,7 +268,7 @@ def build_status(now=None):
         "idle_now": s["state"] in bot_state.IDLE_STATES,
         "active_seconds": active_sec,
         "active_formatted": fmt_hm(active_sec),
-        "dashboard_url": _dashboard_url(s.get("dashboard_ip"), s.get("dashboard_port")),
+        "dashboard_url": _dashboard_url(s.get("dashboard_ip"), s.get("dashboard_port"), scheme),
         "started_at": _iso(started) if started else None,
         "account": bot_state.MASKED_ACCOUNT,
         "channel_id": s.get("channel_id"),
@@ -294,6 +294,7 @@ def build_status(now=None):
         "sleep": sleep,
         "captcha": captcha,
         "autostop": autostop,
+        "command_timing": s.get("command_timing"),
         "info": [[str(k), _redact(str(v))] for k, v in (s.get("info") or [])],
         "log_file": os.path.basename(log_file) if log_file else None,
         "version": s.get("version"),
@@ -301,15 +302,30 @@ def build_status(now=None):
     }
 
 
-def read_log_tail(path, n):
-    """(last n lines of the file, number of lines in the file). Lines are returned without the line break."""
-    tail = collections.deque(maxlen=max(1, n))
-    total = 0
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            total += 1
-            tail.append(line.rstrip("\r\n"))
-    return list(tail), total
+def read_log_tail(path, n, end=None):
+    """Read from the end. Return the last lines and the total only if the whole file was read."""
+    n = max(1, n)
+    blocks = []
+    separators = 0
+    with open(path, "rb") as file:
+        position = file.seek(0, os.SEEK_END)
+        if end is not None:
+            position = min(end, position)
+        while position and separators < n + 2:
+            size = min(position, 64 * 1024)
+            position -= size
+            file.seek(position)
+            data = file.read(size)
+            blocks.append(data)
+            separators += data.count(b"\n")
+
+    if not blocks:
+        return [], 0
+    lines = b"".join(reversed(blocks)).split(b"\n")
+    if lines[-1] == b"":
+        lines.pop()
+    total = len(lines) if position == 0 else None
+    return [line.rstrip(b"\r").decode("utf-8", errors="replace") for line in lines[-n:]], total
 
 
 def _lines_param():
@@ -320,11 +336,16 @@ def _lines_param():
     return max(1, min(n, MAX_LINES))
 
 
-def create_app(settings=None):
+SETTINGS_COUNT = sum(len(section["keys"]) for section in CONFIG_SCHEMA)
+
+
+def create_app(settings=None, lan=None):
     app = Flask(__name__, template_folder=os.path.join(_HERE, "templates"), static_folder=os.path.join(_HERE, "static"),
                 static_url_path="/static")
     app.json.ensure_ascii = False
     app.json.sort_keys = False
+    closing = threading.Event()
+    app.extensions["dashboard_closing"] = closing
     app.config["SETTINGS"] = settings      # p13: the SettingsEditor of the bot (None = the settings API answers 503)
 
     @app.after_request
@@ -332,43 +353,51 @@ def create_app(settings=None):
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
-    @app.before_request
-    def password_for_changes():
-        # p17: reading (GET / HEAD / OPTIONS) stays open on the LAN; a change (POST) needs the password when one is set
-        if request.method in ("GET", "HEAD", "OPTIONS"):
-            return None
-        editor = app.config.get("SETTINGS")
-        if editor is None or _check_password(editor.config):
-            return None
-        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    if lan is not None:
+        from web.lan import MAX_LOG_STREAMS, protect_dashboard
+
+        protect_dashboard(app, lan)
+        log_stream_slots = threading.BoundedSemaphore(MAX_LOG_STREAMS)
+    else:
+        @app.before_request
+        def password_for_changes():
+            if request.method in ("GET", "HEAD", "OPTIONS"):
+                return None
+            editor = app.config.get("SETTINGS")
+            if editor is None or _check_password(editor.config):
+                return None
+            return jsonify({"ok": False, "error": "unauthorized"}), 401
 
     @app.get("/")
     def index():
-        return render_template("dashboard.html")
+        return render_template("dashboard.html", settings_count=SETTINGS_COUNT)
 
     @app.get("/api/status")
     def api_status():
-        return jsonify(build_status())
+        return jsonify(build_status(scheme=request.scheme))
 
     @app.get("/api/logs")
     def api_logs():
         n = _lines_param()
-        run, seq, total, lines = bot_state.log_snapshot(n)
-        path = bot_state.get_state().get("log_file")
+        run, seq, total, lines, path, end = bot_state.log_file_snapshot(n)
         name = os.path.basename(path) if path else None
         file_history = False
-        if path:                            # a line written after the snapshot can also appear in the stream
+        if path:
             try:
-                lines, total = read_log_tail(path, n)
+                lines, total = read_log_tail(path, n, end=end)
             except OSError:
                 pass
             else:
                 file_history = True
         return jsonify({"log_file": name, "lines": [_redact(x) for x in lines], "total_lines": total,
-                        "last_seq": seq, "cursor": f"{run}:{seq}", "file_history": file_history})
+                        "has_more": n < MAX_LINES and (total is None or len(lines) < total),
+                        "last_seq": seq, "cursor": f"{run}:{seq}", "file_history": file_history,
+                        "may_overlap": file_history and end is None})
 
     @app.get("/api/logs/stream")
     def api_logs_stream():
+        if lan is not None and not log_stream_slots.acquire(blocking=False):
+            return jsonify(ok=False, error="too_many_log_streams"), 503, {"Retry-After": "5"}
         # a reconnecting EventSource repeats the URL it first used, so its Last-Event-ID header wins over ?after=
         raw = request.headers.get("Last-Event-ID") or request.args.get("after", "")
         run, seq, _, _ = bot_state.log_snapshot()
@@ -378,29 +407,52 @@ def create_app(settings=None):
         except ValueError:
             last = seq
 
+        expires = session.get("expires") if lan is not None else None
+
         def generate(last):
             yield "retry: 3000\n\n"
             if (separator and previous_run != run) or last > seq:
                 yield "event: reset\ndata: {}\n\n"
                 return
-            while True:
-                items = bot_state.wait_for_log(run, last, SSE_KEEPALIVE_SECONDS)
+            while not closing.is_set() and (expires is None or time.time() < expires):
+                wait = SSE_KEEPALIVE_SECONDS if expires is None else min(SSE_KEEPALIVE_SECONDS, expires - time.time())
+                items = bot_state.wait_for_log(run, last, max(0, wait))
+                if closing.is_set() or (expires is not None and time.time() >= expires):
+                    return
                 if items is None:
                     yield "event: reset\ndata: {}\n\n"
                     return
                 if not items:
                     yield ": keepalive\n\n"
                     continue
+                if items[0][0] > last + 1:
+                    yield "event: gap\ndata: {}\n\n"
                 for event_seq, text in items:
                     last = event_seq
                     yield f"id: {run}:{event_seq}\ndata: " + json.dumps({"line": _redact(text)}, ensure_ascii=False) + "\n\n"
 
-        return Response(generate(last), mimetype="text/event-stream",
-                        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        response = Response(generate(last), mimetype="text/event-stream",
+                            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        if lan is not None:
+            response.call_on_close(log_stream_slots.release)
+        return response
+
+    @app.get("/api/logs/changes")
+    def api_logs_changes():
+        run, separator, number = request.args.get("after", "").rpartition(":")
+        try:
+            seq = int(number)
+            if not separator or seq < 0:
+                raise ValueError
+        except ValueError:
+            return jsonify(ok=False, error="invalid_cursor"), 400
+        run, seq, items, reset, gap = bot_state.log_changes(run, seq)
+        return jsonify(cursor=f"{run}:{seq}", reset=reset, gap=gap,
+                       lines=[_redact(text) for _, text in items])
 
     @app.get("/settings")
     def settings_page():
-        return render_template("dashboard.html")
+        return render_template("dashboard.html", settings_count=SETTINGS_COUNT)
 
     @app.get("/api/settings")
     def api_settings_get():
@@ -428,22 +480,29 @@ def create_app(settings=None):
 class DashboardServer:
     """The running dashboard: `.url`, `.port`, `.thread`, `.shutdown()` (tests; the bot just lets the daemon thread die)."""
 
-    def __init__(self, server, thread, host, port):
+    def __init__(self, server, thread, host, port, closing, https=False):
         self.server = server
         self.thread = thread
         self.host = host
         self.port = port
+        self.https = https
+        self.closing = closing
 
     @property
     def url(self):
-        return "http://%s:%d" % (self.host, self.port)
+        return "%s://%s:%d" % ("https" if self.https else "http", self.host, self.port)
 
     def shutdown(self):
         try:
-            self.server.shutdown()
-            self.server.server_close()
+            self.closing.set()
+            bot_state.close_log_streams()
+            if self.https:
+                self.server.stop()
+            else:
+                self.server.shutdown()
+                self.server.server_close()
         except Exception:
-            pass
+            log.exception("dashboard shutdown failed")
 
 
 def _make_server(host, port, app):
@@ -480,14 +539,31 @@ def _make_server(host, port, app):
 def start_dashboard(port=DEFAULT_PORT, host="127.0.0.1", shown_ip=None, settings=None):
     """Serve the dashboard in a daemon thread, using loopback by default."""
     logging.getLogger("werkzeug").setLevel(logging.ERROR)     # no access log line per request (and no stray stderr handler)
-    app = create_app(settings)            # p13: the settings editor, if the bot gives one
-    if host in ("127.0.0.1", "localhost"):
+    cfg = settings.config if settings is not None else None
+    lan = None
+    if cfg is not None and cfg.get("dashboard.lan_enabled") is True:
+        from web.lan import LanConfig, make_https_server
+
+        try:
+            lan = LanConfig.from_settings(cfg)
+            app = create_app(settings, lan)
+            server = make_https_server(lan, int(port), app)
+        except (OSError, ValueError, ImportError) as exc:
+            log.warning("dashboard LAN unavailable (%s); using loopback", exc)
+            lan = None
+        else:
+            host = lan.host
+            serve = server.serve
+            port = server.bind_addr[1]
+    if lan is None:
+        if host not in ("127.0.0.1", "localhost"):
+            raise ValueError("a LAN dashboard must enable HTTPS in settings.json")
+        app = create_app(settings)
         app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost"]
-        ip = host
-    else:
-        ip = shown_ip or _detect_lan_ip()
-    server = _make_server(host, int(port), app)
-    bot_state.update_many(dashboard_port=int(port), dashboard_ip=ip)
-    thread = threading.Thread(target=server.serve_forever, name="dashboard", daemon=True)
+        server = _make_server(host, int(port), app)
+        serve = server.serve_forever
+        port = server.server_port if not port else int(port)
+    bot_state.update_many(dashboard_port=port, dashboard_ip=host)
+    thread = threading.Thread(target=serve, name="dashboard", daemon=True)
     thread.start()
-    return DashboardServer(server, thread, host, int(port))
+    return DashboardServer(server, thread, host, port, app.extensions["dashboard_closing"], https=lan is not None)

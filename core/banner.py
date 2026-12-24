@@ -123,9 +123,8 @@ def _write_strict(text, stream=None):
 # --------------------------------------------------------------------------------------------
 # info block
 # --------------------------------------------------------------------------------------------
-def _minutes_range(pair_seconds=None, pair_minutes=None):
-    a, b = (pair_minutes if pair_minutes is not None else (pair_seconds[0] / 60.0, pair_seconds[1] / 60.0))
-    return "%s-%s min" % (("%.1f" % a).rstrip("0").rstrip("."), ("%.1f" % b).rstrip("0").rstrip("."))
+def _seconds_range(seconds):
+    return "%g-%g s" % tuple(seconds)
 
 
 def info_lines(config, bot=None, max_runtime=None):
@@ -142,24 +141,24 @@ def info_lines(config, bot=None, max_runtime=None):
         rows.append(("gems", "off"))
 
     if config.sleep_enabled == "YES":
-        rows.append(("sleep", "work %s, break %s" % (_minutes_range(config.sleep_work_seconds),
-                                                    _minutes_range(config.sleep_rest_seconds))))
+        rows.append(("sleep", "work %s, break %s" % (_seconds_range(config.sleep_work_seconds),
+                                                    _seconds_range(config.sleep_rest_seconds))))
     else:
         rows.append(("sleep", "off"))
     deep = getattr(config, "deep_sleep", None) or {}
     if deep.get("enabled"):
-        text = "work %s, break %s" % (_minutes_range(pair_minutes=deep["work_minutes"]),
-                                      _minutes_range(pair_minutes=deep["sleep_minutes"]))
+        text = "work %s, break %s" % (_seconds_range(deep["work_seconds"]),
+                                      _seconds_range(deep["sleep_seconds"]))
         if deep.get("max_cycles"):
             text += ", %d cycle%s" % (deep["max_cycles"], "" if deep["max_cycles"] == 1 else "s")
         rows.append(("deep", text))
     else:
         rows.append(("deep", "off"))
 
-    if max_runtime:
-        rows.append(("autostop", "%g min (--max-runtime)" % max_runtime))
-    elif getattr(config, "auto_stop_minutes", 0):
-        rows.append(("autostop", "%g min" % config.auto_stop_minutes))
+    if max_runtime is not None:
+        rows.append(("autostop", "%g s (CLI)" % max_runtime))
+    elif getattr(config, "auto_stop_seconds", 0):
+        rows.append(("autostop", "%g s" % config.auto_stop_seconds))
     else:
         rows.append(("autostop", "off"))
 
@@ -233,8 +232,9 @@ def exit_rows(stats):
         if stats.get("cowoncy_initial") is not None:
             text += " (Δ %s)" % format_delta(stats["cowoncy"] - stats["cowoncy_initial"])
         rows.append(("Cowoncy", text))
-    if counts.get("pray"):
-        rows.append(("Pray", "%d×" % counts["pray"]))
+    for action in ("pray", "curse"):
+        if counts.get(action):
+            rows.append((action.title(), "%d×" % counts[action]))
     gems = ["%d× %s" % (counts[k], k) for k in ("inv", "use") if counts.get(k)]
     if gems:
         rows.append(("Gems", ", ".join(gems)))

@@ -28,11 +28,10 @@ ui_system = cli("system")
 INF = float("inf")
 RETRY_AFTER_ERROR = 60.0
 WAKE_SPREAD = (0.0, 20.0)
-DEEP_UNIT_SECONDS = 60.0      # one "minute" of deep_sleep.* in seconds (the tests use a shorter unit)
 
 
 def _range(value, default):
-    """[min, max] in minutes from the config, or the default unless it is two numbers with 0 < min <= max."""
+    """[min, max] in seconds from the config, or the default unless it is two numbers with 0 < min <= max."""
     try:
         a, b = float(value[0]), float(value[1])
         if 0 < a <= b:
@@ -119,10 +118,9 @@ class Scheduler:
         dcfg = getattr(cfg, "deep_sleep", None)
         dcfg = dcfg if isinstance(dcfg, dict) else {}
         self.deep_enabled = bool(dcfg.get("enabled", False))
-        self.deep_work_range = _range(dcfg.get("work_minutes"), (60.0, 180.0))
-        self.deep_sleep_range = _range(dcfg.get("sleep_minutes"), (50.0, 120.0))
+        self.deep_work_range = _range(dcfg.get("work_seconds"), (3600.0, 10800.0))
+        self.deep_sleep_range = _range(dcfg.get("sleep_seconds"), (3000.0, 7200.0))
         self.deep_max_cycles = max(0, int(dcfg.get("max_cycles", 0) or 0))
-        self.deep_unit = DEEP_UNIT_SECONDS
         self.deep_work_started = 0.0
         self.deep_work_until = INF
         self.deep_sleep_until = 0.0
@@ -297,11 +295,11 @@ class Scheduler:
 
     # ---- deep sleep (p04) ------------------------------------------------------------------
     def _plan_deep_work(self, start):
-        """Length of the next work period (deep_sleep.work_minutes, random); its timer starts now."""
+        """Length of the next work period (deep_sleep.work_seconds, random); its timer starts now."""
         if not self.deep_enabled:
             self.deep_work_until = INF
             return
-        work = random.uniform(*self.deep_work_range) * self.deep_unit
+        work = random.uniform(*self.deep_work_range)
         self.deep_work_started = start
         self.deep_work_until = start + work
         log.info("deep sleep: work period %s (cycle %d%s), then a deep sleep", fmt_dur(work), self.deep_cycles + 1,
@@ -311,7 +309,7 @@ class Scheduler:
         """Pauses the scheduler AND the sender (nothing is sent). The gateway and its heartbeat keep running."""
         now = time.time()
         worked = now - self.deep_work_started
-        dur = random.uniform(*self.deep_sleep_range) * self.deep_unit
+        dur = random.uniform(*self.deep_sleep_range)
         until = now + dur
         self.in_deep_sleep = True
         self.is_sleeping = True

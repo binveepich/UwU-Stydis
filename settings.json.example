@@ -20,8 +20,12 @@
         "types": "all"
     },
     "log_level": "INFO",
-    "auto_stop_minutes": 0,
-    "cooldowns": {"hunt_seconds": 15, "battle_seconds": 15, "pray_curse_seconds": 300},
+    "auto_stop_seconds": 0,
+    "cooldowns": {
+        "hunt_seconds": 15,
+        "battle_seconds": 15,
+        "pray_curse_seconds": 300
+    },
     "cli": {
         "verbose": false,
         "color": true
@@ -31,13 +35,13 @@
     "boss_join_chance_percent": 100,
     "deep_sleep": {
         "enabled": true,
-        "work_minutes": [
-            60,
-            180
+        "work_seconds": [
+            3600,
+            10800
         ],
-        "sleep_minutes": [
-            50,
-            120
+        "sleep_seconds": [
+            3000,
+            7200
         ],
         "max_cycles": 0
     },
@@ -46,7 +50,11 @@
         "enabled": true,
         "port": 7270,
         "ip": "",
-        "password": ""
+        "password": "",
+        "lan_enabled": false,
+        "lan_host": "",
+        "tls_cert": "",
+        "tls_key": ""
     },
     "log": {
         "max_files": 20

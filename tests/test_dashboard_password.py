@@ -197,6 +197,86 @@ def test_empty_password_registers_nothing_for_redaction(tmp_path, monkeypatch):
     assert "" not in log_module._secrets
 
 
+def test_https_lan_auth_covers_dashboard_settings_and_log_stream(tmp_path):
+    from web.lan import LanConfig
+
+    path = tmp_path / "settings.json"
+    path.write_text('{"token":"","channel":""}', encoding="utf-8")
+    editor = SettingsEditor(Config(str(path)))
+    lan = LanConfig("192.168.50.4", "unused", "unused", "temporary-dashboard-password")
+    app = web_server.create_app(editor, lan)
+    client = app.test_client()
+    origin = f"https://{lan.host}"
+    headers = {"Origin": origin}
+    assert client.get("/", base_url=origin).status_code == 303
+    for path in ("/api/status", "/api/logs", "/api/logs/stream", "/api/settings"):
+        assert client.get(path, base_url=origin).status_code == 401
+    assert client.get("/login", base_url=f"http://{lan.host}").status_code == 400
+    assert client.get("/login", base_url="https://untrusted.invalid").status_code == 400
+    invalid = client.post("/login", base_url=origin, headers=headers, data={"password": "wrong"})
+    assert invalid.status_code == 401
+    login = client.post("/login", base_url=origin, headers=headers, data={"password": lan.password})
+    assert login.status_code == 303
+    assert all(flag in login.headers["Set-Cookie"] for flag in ("__Host-stydis", "Secure", "HttpOnly", "SameSite=Strict"))
+    assert client.get("/api/status", base_url=origin).status_code == 200
+    with client.get("/api/logs/stream", base_url=origin, buffered=False) as stream:
+        assert stream.mimetype == "text/event-stream"
+    change = {"cooldowns.hunt_seconds": 22}
+    assert client.post("/api/settings", base_url=origin, headers={"Origin": "https://other.invalid"},
+                       json=change).status_code == 403
+    assert client.post("/api/settings", base_url=origin, headers=headers, json=change).status_code == 200
+    assert client.post("/logout", base_url=origin, headers=headers).status_code == 303
+    assert client.get("/api/logs", base_url=origin).status_code == 401
+
+
+def test_log_tail_decodes_unicode_and_reports_when_more_history_exists(tmp_path):
+    path = tmp_path / "sample.log"
+    with path.open("wb") as handle:
+        handle.write(b"old log line\r\n" * 20000)
+        handle.write("dòng trước\r\n\r\nkết thúc".encode("utf-8"))
+    lines, total = web_server.read_log_tail(path, 3)
+    assert lines == ["dòng trước", "", "kết thúc"]
+    assert total is None
+    path.write_bytes(b"short\r\n\r\nend\r\n")
+    assert web_server.read_log_tail(path, 2) == (["", "end"], 3)
+
+
+def test_file_history_uses_the_same_boundary_as_log_cursor(tmp_path, monkeypatch):
+    import logging
+
+    from web import bot_state
+
+    bot_state.reset()
+    path = tmp_path / "bot.log"
+    bot_state.update("log_file", str(path))
+    writer = logging.FileHandler(path, encoding="utf-8")
+    handler = log_module.DashboardHandler(writer)
+
+    def emit(text):
+        handler.handle(logging.LogRecord("test", logging.INFO, __file__, 0, text, (), None))
+
+    actual_tail = web_server.read_log_tail
+
+    def write_after_snapshot(path, n, end=None):
+        emit("same log line")
+        return actual_tail(path, n, end=end)
+
+    try:
+        emit("same log line")
+        monkeypatch.setattr(web_server, "read_log_tail", write_after_snapshot)
+        client = web_server.create_app().test_client()
+        history = client.get("/api/logs").json
+        assert history["lines"] == ["same log line"]
+        assert not history["may_overlap"]
+        with client.get("/api/logs/stream", query_string={"after": history["cursor"]}, buffered=False) as stream:
+            frames = iter(stream.response)
+            next(frames)
+            assert b"same log line" in next(frames)
+    finally:
+        handler.close()
+        bot_state.reset()
+
+
 @pytest.mark.parametrize("invalid_value", ["5", "1e309"])
 def test_settings_api_returns_effective_cooldowns_as_strict_json(tmp_path, invalid_value):
     path = tmp_path / "settings.json"

@@ -107,6 +107,10 @@
   var rawLogLines = [];
   var lastLevel = "INFO";
   var skipOnce = Object.create(null);
+  var logFallbackTimer = null;
+  var logFallbackPending = false;
+  var logFallbackController = null;
+  var logCursor = "";
   var logStream = null;
   var logLoad = 0;
   var activeLevelFilter = "ALL";
@@ -436,7 +440,8 @@
     // Dashboard LAN address
     var here = window.location.protocol + "//" + window.location.host;
     var url = doc.dashboard_url || "";
-    setTextFx("i-dashboard", url ? (url === here ? url : url + " (LAN)") : here);
+    var isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(url);
+    setTextFx("i-dashboard", url ? (url === here || isLoopback ? url : url + " (LAN)") : here);
     setTextFx("f-log", doc.log_file || "—");
 
     // Captcha status tag
@@ -565,12 +570,21 @@
     }
     safeSetText("i-now", nowText);
 
+    var timing = snap.command_timing;
+    var timingText = "—";
+    if (timing) {
+      timingText = timing.kind + " · queue " + timing.queue_seconds + " s · HTTP " + timing.request_seconds +
+        " s · reply " + timing.reply_seconds + " s";
+      if (timing.attempts > 1) timingText += " · retries " + timing.retry_seconds + " s";
+    }
+    safeSetText("i-command-timing", timingText);
+
     // AutoStop countdown (details card and hero strip show the same text)
     var a = snap.autostop || {};
     var aText = "off";
     if (a.enabled) {
       var aRem = (a.remaining_seconds !== null && a.remaining_seconds !== undefined) ? Math.max(0, a.remaining_seconds - el) : null;
-      aText = aRem === null ? (a.minutes + " min") : (fmtDuration(aRem) + " left of " + a.minutes + " min");
+      aText = aRem === null ? (a.seconds + " s") : (fmtDuration(aRem) + " left of " + a.seconds + " s");
     }
     var autoEl = $("i-autostop");
     if (autoEl) {
@@ -583,9 +597,20 @@
   // ==========================================================================
   // STATUS POLLING
   // ==========================================================================
+  var activePoll = null;
+
   function poll() {
-    return fetch("/api/status", { cache: "no-store" })
+    if (activePoll) return activePoll;
+    if (document.hidden) return Promise.resolve();
+
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); }, 5000);
+    activePoll = fetch("/api/status", { cache: "no-store", signal: controller.signal })
       .then(function (r) {
+        if (r.status === 401) {
+          window.location.assign("/login");
+          throw new Error("Login required");
+        }
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
@@ -608,7 +633,12 @@
         }
         setTextFx("badge-text", STATE_LABEL.offline);
         setTextFx("hero-state", STATE_LABEL.offline);
+      })
+      .finally(function () {
+        clearTimeout(timeout);
+        activePoll = null;
       });
+    return activePoll;
   }
 
   // ==========================================================================
@@ -711,6 +741,7 @@
     var extra = rowsBox.children.length - MAX_ROWS;
     if (extra <= 0) return;
     var before = logBox.scrollHeight;
+    rawLogLines.splice(0, extra);
     for (var i = 0; i < extra; i++) {
       rowsBox.removeChild(rowsBox.firstElementChild);
     }
@@ -779,9 +810,9 @@
     skipOnce = Object.create(null);
   }
 
-  function loadLines(count, replace) {
+  function loadLines(count, replace, signal) {
     var load = ++logLoad;
-    return fetch("/api/logs?lines=" + count, { cache: "no-store" })
+    return fetch("/api/logs?lines=" + count, { cache: "no-store", signal: signal })
       .then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
@@ -793,8 +824,8 @@
         var oldTop = logBox.scrollTop;
 
         clearLogRows();
-        // File history can overlap the stream. An in-memory snapshot shares its cursor with the tail.
-        if (doc.file_history) {
+        // Files managed by the logger have a byte boundary tied to the stream cursor.
+        if (doc.may_overlap) {
           doc.lines.slice(-40).forEach(function (line) {
             skipOnce[line] = (skipOnce[line] || 0) + 1;
           });
@@ -810,7 +841,7 @@
 
         var btnMore = $("btn-more");
         if (btnMore) {
-          btnMore.hidden = doc.lines.length >= doc.total_lines;
+          btnMore.hidden = !doc.has_more || count >= MAX_ROWS;
         }
 
         updateLogCounters();
@@ -820,7 +851,8 @@
         } else {
           scrollBottom();
         }
-        openStream(doc.cursor || doc.last_seq);
+        logCursor = doc.cursor || String(doc.last_seq);
+        openStream(logCursor);
       });
   }
 
@@ -830,6 +862,11 @@
       conn.setAttribute("data-state", state);
       safeSetText(conn.querySelector(".conn-label") || conn, label);
     }
+  }
+
+  function showLogGapWarning() {
+    var warning = $("log-gap-warning");
+    if (warning) warning.hidden = false;
   }
 
   function startLogViewer() {
@@ -843,7 +880,11 @@
     var es = new EventSource("/api/logs/stream?after=" + encodeURIComponent(cursor || 0));
     logStream = es;
     es.onopen = function () {
-      if (es === logStream) logConnectionState("live", "live");
+      if (es === logStream) {
+        if (logFallbackTimer) clearInterval(logFallbackTimer);
+        logFallbackTimer = null;
+        logConnectionState("live", "live");
+      }
     };
 
     es.onmessage = function (ev) {
@@ -853,13 +894,20 @@
         if (data && data.line) {
           addLines([data.line]);
         }
+        if (ev.lastEventId) logCursor = ev.lastEventId;
       } catch (e) {
         /* Ignore malformed stream chunk */
       }
     };
 
     es.onerror = function () {
-      if (es === logStream) logConnectionState("retry", "reconnecting…");
+      if (es === logStream) {
+        logConnectionState("retry", "reconnecting…");
+        es.close();
+        if (!logFallbackTimer) {
+          logFallbackTimer = setInterval(pollLogFallback, 5000);
+        }
+      }
     };
 
     es.addEventListener("reset", function () {
@@ -871,6 +919,46 @@
       logConnectionState("retry", "reloading…");
       startLogViewer();
     });
+    es.addEventListener("gap", function () {
+      if (es === logStream) showLogGapWarning();
+    });
+  }
+
+  function pollLogFallback() {
+    if (logFallbackPending) return;
+    logFallbackPending = true;
+    var controller = new AbortController();
+    logFallbackController = controller;
+    var timeout = setTimeout(function () { controller.abort(); }, 5000);
+    function finish() {
+      clearTimeout(timeout);
+      if (logFallbackController === controller) logFallbackController = null;
+      logFallbackPending = false;
+    }
+    if (!logCursor) {
+      loadLines(FIRST_LINES, false, controller.signal).catch(function () {}).finally(finish);
+      return;
+    }
+    var cursor = logCursor;
+    var stream = logStream;
+    fetch("/api/logs/changes?after=" + encodeURIComponent(cursor), { cache: "no-store", signal: controller.signal })
+      .then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(function (doc) {
+        if (stream !== logStream || cursor !== logCursor || !logFallbackTimer) return;
+        if (doc.reset) {
+          return loadLines(Math.min(MAX_ROWS, Math.max(FIRST_LINES, rowsBox ? rowsBox.children.length : 0)), true, controller.signal)
+            .then(function () { addLines(["[Log history restarted; reloaded the latest lines.]"]); });
+        }
+        if (doc.gap) showLogGapWarning();
+        addLines(doc.lines);
+        logCursor = doc.cursor;
+        openStream(logCursor);
+      })
+      .catch(function () {})
+      .finally(finish);
   }
 
   function setAutoScroll(on) {
@@ -884,7 +972,7 @@
   }
 
   // ==========================================================================
-  // COPY (p21): navigator.clipboard needs a secure context; the LAN address is plain http, so a textarea fallback is used
+  // COPY: use the textarea fallback when the browser blocks the clipboard API
   // ==========================================================================
   function fallbackCopy(text) {
     var area = document.createElement("textarea");
@@ -1007,7 +1095,7 @@
     btnMore.addEventListener("click", function () {
       btnMore.disabled = true;
       var curRows = rowsBox ? rowsBox.children.length : FIRST_LINES;
-      loadLines(curRows + MORE_LINES, true).finally(function () {
+      loadLines(Math.min(MAX_ROWS, curRows + MORE_LINES), true).finally(function () {
         btnMore.disabled = false;
       });
     });
@@ -1115,9 +1203,20 @@
   initRouting();
   poll();
   setInterval(poll, POLL_MS);
+  document.addEventListener("visibilitychange", poll);
   setInterval(tick, 1000);
 
   startLogViewer();
+  window.addEventListener("pagehide", function () {
+    if (logStream) logStream.close();
+    logStream = null;
+    if (logFallbackTimer) clearInterval(logFallbackTimer);
+    logFallbackTimer = null;
+    if (logFallbackController) logFallbackController.abort();
+  });
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted) startLogViewer();
+  });
 
   // Global namespace export for inter-module coordination (settings.js uses the fade helpers)
   window.StydisApp = {

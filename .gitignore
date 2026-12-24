@@ -22,6 +22,12 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+# TLS certificates and keys for the LAN dashboard
+*.pem
+*.key
+*.crt
+*.pfx
+*.p12
 settings.json.*
 !settings.json.example
 tokens.txt
