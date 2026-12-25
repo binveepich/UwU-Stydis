@@ -11,6 +11,7 @@ from core.transport import Sender, NO_REPLY_AUTO_RESUME_SECONDS, NO_REPLY_LIMIT,
 from core.channels import ChannelWatch, account_user_id
 from core import owo_parsers
 from core.replies import ReplyWaiter
+from core import app_link
 from core import webhook as _webhook   # p12
 from web import bot_state          # p08: the dashboard's shared state (no Flask in there)
 
@@ -113,6 +114,8 @@ class OwOBot:
         self.sender.on_reply_timeout = self._on_reply_timeout     # p11: bot_state reply_timeouts
 
         self.captcha_flag = None
+        self._captcha_since = None
+        self._captcha_lock = threading.Lock()
         self.farming_paused = False
         self._resume_event = threading.Event()
         self._resume_event.set()
@@ -340,16 +343,17 @@ class OwOBot:
         except Exception:
             _log.exception("sender.stop() failed")
 
-        try:
-            self.discord_bot.gateway.close()
-        except Exception:
-            _log.exception("gateway.close() failed")
-
+        # before the gateway: with a dead network its close waits for seconds, and main does not wait forever
         if self.state is not None:
             try:
                 self.state.save()
             except Exception:
                 _log.exception("state.save() failed")
+
+        try:
+            self.discord_bot.gateway.close()
+        except Exception:
+            _log.exception("gateway.close() failed")
 
         _log.info("Bot stopped | total commands=%s total texts=%s | status IDLE", self.total_commands, self.total_texts)
         self.stop_finished.set()
@@ -412,12 +416,34 @@ class OwOBot:
         if getattr(self, "captcha_flag", None) == reason:
             return False
         self.captcha_flag = reason
+        self._captcha_since = time.monotonic()
         try:
             self.pause("captcha_" + reason)
         except Exception:
             _log.exception("[captcha_episode] pause failed while applying the stop policy")
         _log.error("[captcha_episode] stop policy applied (reason=%s): farming stays paused, "
                    "no automatic retry -- resolve it manually and resume", reason)
+        return True
+
+    def resume_after_captcha(self):
+        """The person solved the captcha: OwO confirmed it, or they said so in the app. Nothing is sent at once. False when
+        no captcha is waiting."""
+        with self._captcha_lock:
+            flag = self.captcha_flag
+            if flag is None or self.should_stop():
+                return False
+            self.captcha_flag = None
+        if self.events is not None:
+            self.events.captcha_detected = False      # the next warning counts as a new one
+        self.sender.reset_unanswered()
+        if self.scheduler is not None:
+            self.scheduler.restart_staggered()
+        self.resume("captcha_" + flag)
+        ui_system.info("captcha solved - the tasks restart one after the other")
+        elapsed = time.monotonic() - self._captcha_since
+        threading.Thread(target=_webhook.notify_captcha, args=(self, "captcha_resolved", elapsed),
+                         name="captcha-webhook", daemon=True).start()
+        app_link.send(captcha=False)
         return True
 
     def is_captcha_mode(self) -> bool:

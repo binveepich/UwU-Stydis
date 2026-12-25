@@ -8,6 +8,7 @@ import threading
 
 from core.client_profile import rest_headers
 from core.log import get_logger
+from utils import secret_box
 from utils.constants import COMMAND_COOLDOWN_MINIMUMS
 
 log = get_logger("config")
@@ -520,7 +521,11 @@ class Config:
         self.data = self._load()
         self.token = self.get('token')
         if isinstance(self.token, str):
-            self.token = self.token.strip()
+            try:
+                self.token = secret_box.unprotect(self.token.strip())     # encrypted when it was saved by the app
+            except secret_box.SecretError as exc:
+                log.error("the saved token cannot be read by this Windows user (%s): enter it again", exc)
+                self.token = ""
         # F10: the channel id must be a string (discum concatenates it into URLs)
         channel = self.get('channel')
         if channel is not None and not isinstance(channel, str):

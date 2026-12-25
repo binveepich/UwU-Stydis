@@ -249,14 +249,16 @@ def test_main_waits_until_a_stop_from_another_thread_has_saved_the_state():
     saved = []
     bot = OwOBot.__new__(OwOBot)
     bot.stop_event, bot.stop_finished, bot.stop_reason = threading.Event(), threading.Event(), None
-    bot.config, bot.scheduler, bot.discord_bot = types.SimpleNamespace(), None, None
+    bot.config, bot.scheduler = types.SimpleNamespace(), None
     bot.sender = types.SimpleNamespace(stop=lambda: time.sleep(0.3), counts={})      # a send is in flight
-    bot.state = types.SimpleNamespace(save=lambda: saved.append(True))
+    bot.state = types.SimpleNamespace(save=lambda: saved.append("state"))
+    gateway = types.SimpleNamespace(close=lambda: saved.append("gateway"))
+    bot.discord_bot = types.SimpleNamespace(gateway=gateway)
     threading.Thread(target=bot.request_stop, args=("stopped from the app", 0), daemon=True).start()
     assert wait_until(lambda: bot.stop_reason)
     assert not saved
     main.finish_stop(bot)
-    assert saved
+    assert saved == ["state", "gateway"]         # closing can take seconds on a dead network: the state goes first
 
 
 def test_a_resume_from_the_app_ends_the_waiting_thread(monkeypatch):
@@ -264,6 +266,7 @@ def test_a_resume_from_the_app_ends_the_waiting_thread(monkeypatch):
     bot.stop_event, bot.config, bot.scheduler = threading.Event(), types.SimpleNamespace(stopped=False), None
     bot._no_reply_lock, bot._no_reply_resume = threading.Lock(), threading.Event()
     bot._no_reply_paused, bot.no_reply_pauses = False, 0
+    bot._captcha_lock, bot.captcha_flag = threading.Lock(), None
     calls = []
     bot.sender = types.SimpleNamespace(pause_rejecting=lambda reason: calls.append("pause"),
                                        reset_unanswered=lambda: None, resume=lambda reason: calls.append("resume"))

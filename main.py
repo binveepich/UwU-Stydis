@@ -121,7 +121,16 @@ def finish_stop(bot):
 
 def resume_from_app():
     if bot_instance is not None:
+        bot_instance.resume_after_captcha()
         bot_instance.resume_after_no_reply()
+
+
+def launch_app_server(cfg):
+    """The app's own way in, on a random local port and with a key only the app gets."""
+    from web.server import start_app_server
+    server, key = start_app_server(SettingsEditor(cfg))
+    app_link.send(port=server.port, key=key)
+    return server
 
 
 def flash_window():
@@ -376,6 +385,7 @@ def main(argv=None):
         sys.exit(1)
 
     register_secrets_from_config(config)
+    app_server = launch_app_server(config) if args.worker else None
     _webhook.configure(config)      # p12: the URL is read live from settings.json; it is registered as a secret
     removed = apply_log_retention(config.log_max_files)       # p08: keep log.max_files run logs (0 = all)
     if removed:
@@ -405,7 +415,8 @@ def main(argv=None):
     log.info("bot instance created in %.1f s", time.time() - t0)
     print_info_block(config, config.cli_color, bot=bot_instance, max_runtime=args.max_runtime_seconds)
     bot_state.set_run_info(config, bot_instance, args.max_runtime_seconds, started_at=bot_instance.start_time)    # p08
-    launch_dashboard(config)                                                                              # p08
+    if not args.worker or config.get("dashboard.lan_enabled") is True:     # the app has its own window; LAN is for the phone
+        launch_dashboard(config)                                                                          # p08
     config.on_reload(lambda cfg: apply_hot_settings(bot_instance, cfg))   # p13: saved settings reach the running bot
 
     bot_instance.scheduler = Scheduler(bot_instance)
@@ -469,8 +480,9 @@ def main(argv=None):
         finish_stop(bot_instance)
         if autostop is not None and not autostop.fired.is_set():
             autostop.cancel()
-        if dashboard is not None:
-            dashboard.shutdown()
+        for server in (dashboard, app_server):
+            if server is not None:
+                server.shutdown()
 
 
 if __name__ == "__main__":

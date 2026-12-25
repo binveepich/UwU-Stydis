@@ -5,6 +5,7 @@ import ctypes.wintypes  # used by _trigger_alert (window centering)
 from utils.helpers import UI
 from utils.constants import BotConstants
 from core.log import get_logger, cli
+from core import app_link
 from core import webhook as _webhook   # p05b
 
 log = get_logger("events")
@@ -177,12 +178,17 @@ class EventHandler:
                 return
             self._last_message_id = message_id
 
+            if self.captcha_detected and self._is_verified_notice(m):
+                self.bot.resume_after_captcha()
+                return
+
             result = self._issue_checker(m)
             if result == "captcha":
                 self.captcha_detected = True
                 self.bot.apply_captcha_stop_policy("operator_required")
                 self._trigger_alert()
                 self._captcha_notify()
+                app_link.send(captcha=True)
                 return
 
             if self.bot.gems and self.bot.config.gems_enabled == "YES":
@@ -252,6 +258,13 @@ class EventHandler:
 
         except:
             pass
+
+    def _is_verified_notice(self, m):
+        """OwO's own message, in the DM with this account, that the person solved the captcha."""
+        dm_id = getattr(getattr(self.bot, "watch", None), "dm", None) or getattr(self.bot.config, "dmsID", None)
+        return bool(dm_id and str(m.get("channel_id") or "") == str(dm_id)
+                    and (m.get("author") or {}).get("id") == self.bot.config.OwOID
+                    and "verified that you are human" in str(m.get("content") or "").casefold())
 
     def _issue_checker(self, m):
         try:

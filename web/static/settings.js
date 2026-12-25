@@ -5,6 +5,8 @@
 (function () {
   "use strict";
 
+  var isDesktop = document.body.hasAttribute("data-desktop");
+
   var $ = function (id) {
     return document.getElementById(id);
   };
@@ -649,7 +651,7 @@
         if (!document.body.hasAttribute("data-preview") && !isHotReloadKey(meta)) {
           var note = el("div", "restart-note");
           note.appendChild(icon("refresh-cw"));
-          note.appendChild(document.createTextNode("Có hiệu lực sau khi khởi động lại"));
+          note.appendChild(document.createTextNode(isDesktop ? "Có hiệu lực từ lần bấm Chạy sau" : "Có hiệu lực sau khi khởi động lại"));
           labelCol.appendChild(note);
         }
 
@@ -796,7 +798,7 @@
           var restart = !document.body.hasAttribute("data-preview") && (res.body.applied || []).some(function (k) {
             return controls[k] && !isHotReloadKey(controls[k].meta);
           });
-          toast(okMessage + (restart ? " Hãy khởi động lại Stydis để áp dụng hết." : ""), "success");
+          toast(okMessage + (restart ? (isDesktop ? " Một số mục có hiệu lực từ lần bấm Chạy sau." : " Hãy khởi động lại Stydis để áp dụng hết.") : ""), "success");
 
           // Animate saved rows
           (res.body.applied || []).forEach(function (k) {
@@ -1043,6 +1045,7 @@
     // Called whenever the settings tab opens: a reload would throw away changes that are not saved yet
     load: function () { return dirtyCount > 0 ? Promise.resolve() : load(); },
     save: save,
-    discard: discard
+    discard: discard,
+    toast: toast
   };
 })();

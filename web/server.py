@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import platform
+import secrets
 import socket
 import subprocess
 import threading
@@ -48,6 +49,7 @@ def _redact(text):
 
 # ---- p17: optional dashboard password (dashboard.password) -----------------------------------------------------------
 PASSWORD_HEADER = "X-Dashboard-Password"
+APP_KEY_HEADER = "X-Stydis-App"
 MIN_PASSWORD_LENGTH = 8
 
 
@@ -294,6 +296,7 @@ def build_status(now=None, scheme="http"):
         "gems": {"active": active, "status": gem_status},
         "sleep": sleep,
         "captcha": captcha,
+        "waiting_for_owner": "no_reply" in (s.get("paused_reasons") or []),     # nothing goes on until they resume
         "autostop": autostop,
         "command_timing": s.get("command_timing"),
         "info": [[str(k), _redact(str(v))] for k, v in (s.get("info") or [])],
@@ -340,7 +343,7 @@ def _lines_param():
 SETTINGS_COUNT = sum(len(section["keys"]) for section in CONFIG_SCHEMA)
 
 
-def create_app(settings=None, lan=None):
+def create_app(settings=None, lan=None, app_key=None):
     app = Flask(__name__, template_folder=os.path.join(_HERE, "templates"), static_folder=os.path.join(_HERE, "static"),
                 static_url_path="/static")
     app.json.ensure_ascii = False
@@ -359,6 +362,12 @@ def create_app(settings=None, lan=None):
 
         protect_dashboard(app, lan)
         log_stream_slots = threading.BoundedSemaphore(MAX_LOG_STREAMS)
+    elif app_key is not None:
+        @app.before_request
+        def only_the_app():
+            if not hmac.compare_digest(request.headers.get(APP_KEY_HEADER, "").encode(), app_key.encode()):
+                return jsonify({"ok": False, "error": "forbidden"}), 403
+            return None
     else:
         @app.before_request
         def password_for_changes():
@@ -537,6 +546,22 @@ def _make_server(host, port, app):
         raise OSError("port %d is in use by another program" % port) from None
 
 
+def _serve(server, serve, host, port, app, https=False):
+    thread = threading.Thread(target=serve, name="dashboard", daemon=True)
+    thread.start()
+    return DashboardServer(server, thread, host, port, app.extensions["dashboard_closing"], https=https)
+
+
+def start_app_server(settings):
+    """For the desktop app (main.py --worker): (server, key). Loopback only, and every request needs the key."""
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    key = secrets.token_urlsafe(32)
+    app = create_app(settings, app_key=key)
+    app.config["TRUSTED_HOSTS"] = ["127.0.0.1"]
+    server = _make_server("127.0.0.1", 0, app)
+    return _serve(server, server.serve_forever, "127.0.0.1", server.server_port, app), key
+
+
 def start_dashboard(port=DEFAULT_PORT, host="127.0.0.1", shown_ip=None, settings=None):
     """Serve the dashboard in a daemon thread, using loopback by default."""
     logging.getLogger("werkzeug").setLevel(logging.ERROR)     # no access log line per request (and no stray stderr handler)
@@ -565,6 +590,4 @@ def start_dashboard(port=DEFAULT_PORT, host="127.0.0.1", shown_ip=None, settings
         serve = server.serve_forever
         port = server.server_port if not port else int(port)
     bot_state.update_many(dashboard_port=port, dashboard_ip=host)
-    thread = threading.Thread(target=serve, name="dashboard", daemon=True)
-    thread.start()
-    return DashboardServer(server, thread, host, port, app.extensions["dashboard_closing"], https=lan is not None)
+    return _serve(server, serve, host, port, app, https=lan is not None)

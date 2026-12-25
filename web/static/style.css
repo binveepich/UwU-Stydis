@@ -312,6 +312,27 @@ button { cursor: pointer; }
 .motion-status { font-weight: 600; }
 .motion-panel .btn { margin-top: 12px; }
 
+/* ---- Windows app: run button and account ------------------------------------ */
+.run-box { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.hero .btn-run { min-height: 56px; padding: 0 28px; border-radius: 18px; font-size: 18px; font-weight: 700; }
+.hero .btn-run:not(.btn-primary) { background: var(--card); }
+.btn-run > .when-idle, .btn-run > .when-busy { display: inline-flex; align-items: center; gap: 10px; }
+.btn-run.is-running > .when-idle, .btn-run:not(.is-running) > .when-busy { display: none; }
+.hero-text > .run-note { margin-top: 12px; font-size: 15px; }
+.run-note.is-warn { font-weight: 600; }
+.back-btn { justify-self: start; padding: 0; gap: 6px; }
+.account-card { max-width: 720px; padding: 28px; }
+.account-card fieldset { display: grid; gap: 24px; margin: 0; padding: 0; border: 0; }
+.account-card fieldset:disabled { opacity: .5; }
+.account-field { display: grid; gap: 8px; }
+.account-field label { font-weight: 600; }
+.account-field .soft { font-size: 14px; }
+.account-locked { margin-bottom: 20px; padding: 12px 16px; border-radius: 14px; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+.account-result { color: var(--ok); font-weight: 600; }
+.account-result.is-error { color: var(--err); }
+.account-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn-quiet { margin-left: auto; background: transparent; color: var(--soft); }
+
 /* ---- Floating pieces ------------------------------------------------------- */
 .savebar { position: fixed; z-index: 30; left: calc(50% + 116px); bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 20px; border-radius: 20px; background: var(--raised); box-shadow: var(--shadow); white-space: nowrap; }
 .savebar.fx-in { animation-name: fx-swap; }
