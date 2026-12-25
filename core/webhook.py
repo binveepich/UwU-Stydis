@@ -24,13 +24,13 @@ import time
 import requests
 
 from core.log import get_logger, register_secret, redact
+from utils.paths import data_path
 from web.bot_state import format_delta
 
 log = get_logger("webhook")
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RESULT_PATH = os.path.join(BASE_DIR, "data", "captcha_result.json")
-CAPTCHA_JSON = os.path.join(BASE_DIR, "config", "captcha.json")
+RESULT_PATH = data_path("data", "captcha_result.json")
+CAPTCHA_JSON = data_path("config", "captcha.json")
 TIMEOUT = 10                 # p05b: captcha notifications (synchronous, on the captcha thread)
 POST_TIMEOUT = 5             # p12: every other event (the webhook thread)
 RATE_SECONDS = 5.0           # p12: at most one accepted webhook per this many seconds

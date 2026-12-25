@@ -53,6 +53,7 @@ class OwOBot:
         self._ready_event = self.gate.ready_event
         # Shared kill switch checked by the gateway and every sending path.
         self.stop_event = threading.Event()
+        self.stop_finished = threading.Event()   # stop() is done, the state is saved
         self.user = None  # {'id','username'} stored by the READY handler
         self.gateway_thread = None
         self.gateway_crashed = False
@@ -185,6 +186,7 @@ class OwOBot:
             if self.should_stop():
                 return False
             self._no_reply_paused = False
+        self._no_reply_resume.set()       # ends the thread of this pause when the resume came from the app
         self.sender.reset_unanswered()
         self.sender.resume("no_reply")
         if self.scheduler is not None:
@@ -350,6 +352,7 @@ class OwOBot:
                 _log.exception("state.save() failed")
 
         _log.info("Bot stopped | total commands=%s total texts=%s | status IDLE", self.total_commands, self.total_texts)
+        self.stop_finished.set()
 
     def request_stop(self, reason, exit_code=None):
         """Stop the bot for a reason that is not Ctrl+C (HTTP 401 from the sender, autoStop...). Main exits afterwards."""

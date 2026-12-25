@@ -133,7 +133,8 @@ def parse_powershell_ip(text):
 def _run_text(run, argv):
     """stdout of a command, or "" when it cannot run (missing program, timeout ...)."""
     try:
-        return run(argv, capture_output=True, text=True, timeout=8).stdout or ""
+        # no stdin: with --worker the command would inherit the app's pipe, which the app-link thread is reading
+        return run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=8).stdout or ""
     except Exception:
         return ""
 

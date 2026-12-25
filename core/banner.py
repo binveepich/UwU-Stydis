@@ -13,7 +13,7 @@ import os
 import sys
 import time
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from utils.paths import SETTINGS_FILE
 
 # ANSI Shadow figlet style with the ░ background fill
 LOGO = (
@@ -52,7 +52,7 @@ def discum_version():
 def peek_cli_color(path=None):
     """cli.color from settings.json, read before the real config is loaded (True when unreadable). Prints nothing."""
     try:
-        with open(path or os.path.join(BASE_DIR, "settings.json"), "r", encoding="utf-8") as f:
+        with open(path or SETTINGS_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
         value = (data.get("cli") or {}).get("color", True)
         return value if isinstance(value, bool) else True

@@ -16,11 +16,11 @@ import os
 import threading
 
 from core.log import get_logger
+from utils.paths import data_path
 
 log = get_logger("channels")
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DM_CACHE_PATH = os.path.join(BASE_DIR, "data", "dm_channels.json")
+DM_CACHE_PATH = data_path("data", "dm_channels.json")
 _DM_CACHE_LOCK = threading.RLock()
 
 # events whose payload carries d.channel_id: dropped when the channel is not watched

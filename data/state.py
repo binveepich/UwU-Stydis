@@ -17,10 +17,11 @@ import threading
 import time
 
 from core.log import get_logger
+from utils.paths import data_path
 
 log = get_logger("state")
 
-DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
+DEFAULT_PATH = data_path("data", "state.json")
 
 
 def _fresh():
