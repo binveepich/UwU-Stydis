@@ -12,6 +12,7 @@ import pytest
 
 import main
 from core import app_link
+from core.bot import OwOBot
 from desktop import bot_process
 from desktop.bot_process import BotProcess
 from utils import single_instance
@@ -242,3 +243,36 @@ def test_a_stop_from_the_app_ends_the_bot_and_then_the_process(monkeypatch):
     thread.start()
     thread.join(5)
     assert calls == [("stopped from the app", 0), 0]
+
+
+def test_main_waits_until_a_stop_from_another_thread_has_saved_the_state():
+    saved = []
+    bot = OwOBot.__new__(OwOBot)
+    bot.stop_event, bot.stop_finished, bot.stop_reason = threading.Event(), threading.Event(), None
+    bot.config, bot.scheduler, bot.discord_bot = types.SimpleNamespace(), None, None
+    bot.sender = types.SimpleNamespace(stop=lambda: time.sleep(0.3), counts={})      # a send is in flight
+    bot.state = types.SimpleNamespace(save=lambda: saved.append(True))
+    threading.Thread(target=bot.request_stop, args=("stopped from the app", 0), daemon=True).start()
+    assert wait_until(lambda: bot.stop_reason)
+    assert not saved
+    main.finish_stop(bot)
+    assert saved
+
+
+def test_a_resume_from_the_app_ends_the_waiting_thread(monkeypatch):
+    bot = OwOBot.__new__(OwOBot)
+    bot.stop_event, bot.config, bot.scheduler = threading.Event(), types.SimpleNamespace(stopped=False), None
+    bot._no_reply_lock, bot._no_reply_resume = threading.Lock(), threading.Event()
+    bot._no_reply_paused, bot.no_reply_pauses = False, 0
+    calls = []
+    bot.sender = types.SimpleNamespace(pause_rejecting=lambda reason: calls.append("pause"),
+                                       reset_unanswered=lambda: None, resume=lambda reason: calls.append("resume"))
+    monkeypatch.setattr(main, "bot_instance", bot)
+
+    def waiting():
+        return [t for t in threading.enumerate() if t.name == "no-reply-resume"]
+    bot._pause_for_owner("paused")
+    assert waiting()
+    main.resume_from_app()
+    assert wait_until(lambda: not waiting(), 5)
+    assert calls == ["pause", "resume"]          # resumed once, not again by the thread

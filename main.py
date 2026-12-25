@@ -81,6 +81,7 @@ ui_system = cli("system")
 READY_WAIT_STEP = 60       # seconds between "still waiting for READY" errors
 STATUS_INTERVAL = 300      # seconds between status lines
 STATE_FLUSH_INTERVAL = 30
+STOP_WAIT = 5              # seconds main waits for a stop that runs on another thread
 APP_STOP_GRACE = 10        # seconds the bot has to end after a stop from the desktop app
 EXIT_ALREADY_RUNNING = 6
 
@@ -110,6 +111,12 @@ def stop_from_app():
     time.sleep(APP_STOP_GRACE)  # main normally ends within a second or two, and this thread with it
     log.warning("the process did not end within %d s after the stop, forcing exit", APP_STOP_GRACE)
     hard_exit(0)
+
+
+def finish_stop(bot):
+    """autoStop and the app stop the bot from a daemon thread, which dies with main: let it save the state first."""
+    if bot.stop_reason and not bot.stop_finished.wait(STOP_WAIT):
+        log.warning("the bot did not finish stopping within %d s", STOP_WAIT)
 
 
 def resume_from_app():
@@ -459,6 +466,7 @@ def main(argv=None):
         bot_instance.stop()
         sys.exit(1)
     finally:
+        finish_stop(bot_instance)
         if autostop is not None and not autostop.fired.is_set():
             autostop.cancel()
         if dashboard is not None:
