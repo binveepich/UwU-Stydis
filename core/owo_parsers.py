@@ -50,6 +50,7 @@ HUNT_FOUND_CRATE = ("** You received a **weapon crate**!", "You found a **weapon
 
 # ---- battle ---------------------------------------------------------------------------------
 BATTLE_AUTHOR_PHRASE = "goes into battle!"             # from OwO-Dusk core/cogs/battle.py:87-89 (embed author name)
+BATTLE_NO_TEAM_PHRASE = "you do not have an active battle team"      # real farm logs 2026-12 (lower-cased)
 BATTLE_STREAK_LOST = "streak ended at"                 # from OwO-Dusk core/cogs/battle.py:110 (embed footer)
 
 # ---- daily ----------------------------------------------------------------------------------
@@ -70,6 +71,7 @@ SELL_NOTHING_PHRASE = "you don't have enough animals! >:c"                      
 # ---- inventory ------------------------------------------------------------------------------
 INVENTORY_PHRASE = "'s Inventory"                      # from OwO-Dusk core/cogs/gems.py:134-135
 INVENTORY_ITEM_RE = re.compile(r"`(\d+)`[^`\n]*?([⁰¹²³⁴⁵⁶⁷⁸⁹]+)")                          # from OwO-Dusk core/cogs/gems.py:96
+INVENTORY_EMPTY_PHRASE = "your inventory is empty"     # real farm logs 2026-12 (lower-cased; OwO names nobody in it)
 _SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")                                    # from OwO-Dusk core/cogs/gems.py:64-78
 OLD_LUCKY_BOX = ("028", "owo use 28")                  # old code (modules/gems.py before p03); not in OwO-Dusk
 
@@ -89,6 +91,10 @@ WS_ZERO_PHRASE = "currently have 0 Weapon Shards"      # old code
 WS_NUMBER_RE = re.compile(r"[\d,]*\d")
 BUY_OLD_WORDS = ("purchased a", "Weapon Crate")        # old code
 BUY_DUSK_PHRASE = "**, you bought a "                  # from OwO-Dusk core/cogs/shop.py:90
+
+# ---- rules card -----------------------------------------------------------------------------
+# Sent instead of the answer until the account accepts OwO's rules; it names nobody.
+RULES_PHRASE = "you must accept these rules to use the bot"                                # real farm logs 2026-12 (lower-cased)
 
 # ---- cowoncy / event ------------------------------------------------------------------------
 CASH_PHRASE = "you currently have **__"                # from OwO-Dusk core/cogs/others.py:136
@@ -247,6 +253,7 @@ class SellResult:
 @dataclass
 class InventoryResult:
     items: Dict[str, int] = field(default_factory=dict)      # "050" -> 3
+    empty: bool = False                                      # OwO said "Your inventory is empty"
 
     def count(self, item_id):
         return int(self.items.get(item_id, 0))
@@ -352,6 +359,16 @@ def parse_battle(msg):
     return None
 
 
+def parse_no_battle_team(msg):
+    """OwO refused `owo battle`: the account has no active team."""
+    return BATTLE_NO_TEAM_PHRASE in text_of(msg).lower()
+
+
+def parse_rules_notice(msg):
+    """OwO wants the account to accept its rules before it answers any command."""
+    return RULES_PHRASE in text_of(msg).lower()
+
+
 def parse_pray(msg):
     low = content_of(msg).lower()
     if not any(w in low for w in UNVERIFIED_PRAY_WORDS):
@@ -388,6 +405,8 @@ def parse_sell(msg):
 
 def parse_inventory(msg):
     text = all_text(msg)
+    if text_of(msg).strip().lower().startswith(INVENTORY_EMPTY_PHRASE):
+        return InventoryResult(empty=True)
     if INVENTORY_PHRASE not in text:
         return None
     res = InventoryResult()

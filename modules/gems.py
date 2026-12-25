@@ -282,6 +282,8 @@ class GemModule:
             else:
                 ui.warn("no inventory reply, trying again later")
             return None
+        if inv.empty:
+            ui.info("the inventory is empty")
         self.inventory = inv
         self.special_seen = set(inv.gems("special"))     # p04; the spaced timers are NOT touched by an inventory
         self.last_inv = time.time()
