@@ -36,6 +36,7 @@ Bạn mới ghé lần đầu? Hãy mở **Preview**. Chế độ này dùng d�
 | 🖥️ | **Nhật ký trực tiếp** | Dòng mới tự hiện, lọc theo mức, tìm theo từ khóa và xuất ra tệp |
 | ⏱️ | **Đo thời gian lệnh** | Xem lệnh gần nhất chờ hàng đợi, gửi đi và nhận phản hồi mất bao lâu |
 | ⚙️ | **Cài đặt dễ hiểu** | Mỗi mục có tên và giải thích tiếng Việt, gõ không dấu vẫn tìm được |
+| ✨ | **Mượt trên mọi máy** | Hiệu ứng đầy đủ cho máy khỏe, hiệu ứng nhẹ cho máy yếu, hoặc để Stydis tự chọn |
 | 🎨 | **Hợp gu của bạn** | Nền sáng hoặc tối, bốn màu chủ đạo, dùng được trên màn hình điện thoại |
 
 ## 🚀 Chạy thử trong 3 bước
@@ -89,6 +90,9 @@ Trình duyệt thường tự mở. Nếu không, hãy vào **[http://127.0.0.1:
 | **6** | 🧭 Chuyển trang | Đổi giữa **Tổng quan**, **Nhật ký** và **Cài đặt** |
 
 Bấm biểu tượng bảng màu ở góc dưới bên trái để đổi nền sáng, nền tối và màu chủ đạo. Trên điện thoại, nút này nằm ở góc trên bên phải.
+
+> [!TIP]
+> Máy chạy chậm? Vào **Cài đặt** → **Giao diện** rồi chọn **Nhẹ**. Ở chế độ **Tự động**, Stydis tự chuyển sang hiệu ứng nhẹ khi đo thấy trang bị giật.
 
 ### 🚦 Nhìn là biết phiên đang làm gì
 
