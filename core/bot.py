@@ -9,6 +9,7 @@ from core.startup import StartupGate
 from core.client_profile import PROFILE, DEFAULT_BUILD_NUMBER
 from core.transport import Sender, NO_REPLY_AUTO_RESUME_SECONDS, NO_REPLY_LIMIT, NO_REPLY_WAIT_SECONDS
 from core.channels import ChannelWatch, account_user_id
+from core import owo_parsers
 from core.replies import ReplyWaiter
 from core import webhook as _webhook   # p12
 from web import bot_state          # p08: the dashboard's shared state (no Flask in there)
@@ -125,6 +126,11 @@ class OwOBot:
     # ---- no-reply pause (p03) -----------------------------------------------------------
     def _on_no_reply(self, count):
         """`NO_REPLY_LIMIT` commands in a row got no reply from OwO: pause everything until the owner resumes."""
+        self._pause_for_owner("OwO did not answer %d commands in a row - paused. "
+                              "Check the channel in Discord, then press Enter to resume." % count)
+
+    def _pause_for_owner(self, message):
+        """Pause everything, say why, and wait for the owner to resume."""
         with self._no_reply_lock:
             if self._no_reply_paused or self.should_stop():
                 return
@@ -133,8 +139,7 @@ class OwOBot:
         self.sender.pause_rejecting("no_reply")
         if self.scheduler is not None:
             self.scheduler.pause("no_reply")
-        ui_system.err("OwO did not answer %d commands in a row - paused. "
-                      "Check the channel in Discord, then press Enter to resume." % count)
+        ui_system.err(message)
         try:
             sys.stdout.write("\a")
             sys.stdout.flush()
@@ -223,6 +228,10 @@ class OwOBot:
             self._cowoncy_low_logged = False
 
     def _on_settled(self, ticket, result):
+        if result.reply is not None and owo_parsers.parse_rules_notice(result.reply):
+            # accepting rules is the owner's decision: the bot never presses that button
+            self._pause_for_owner("OwO wants you to accept its rules first - paused. Open the channel in Discord, read the "
+                                  "rules and press \"I accept the OwO Bot Rules\", then press Enter to resume.")
         bot_state.update("command_timing", {
             "kind": ticket.kind,
             "queue_seconds": round(result.queue_wait, 2),

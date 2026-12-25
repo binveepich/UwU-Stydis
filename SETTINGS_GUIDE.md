@@ -297,6 +297,9 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 - Sau khi hết thời gian chờ, bot đọc lịch sử kênh **một lần** (một yêu cầu HTTP) để bắt trường hợp gateway làm mất tin trả lời. Vì vậy tổng thời gian có thể lớn hơn `reply_timeout_seconds` đúng bằng thời gian của yêu cầu đó.
 - Trả lời đến muộn của một lệnh đã hết giờ không bao giờ được dùng làm trả lời cho lệnh sau; log mức DEBUG `send late reply for hunt (already timed out)`. Bot nhận ra trả lời muộn nhờ tin trả lời có tham chiếu tới tin của bot. Tin trả lời muộn **không** có tham chiếu không bị loại: nếu nó đến sau khi lệnh kế tiếp đã gửi thì có thể bị nhận nhầm là trả lời của lệnh đó.
 - Đủ 3 lệnh liên tiếp không trả lời (hết giờ) thì bot dừng gửi, báo lỗi và chờ bạn nhấn **Enter** trong console. Khi chạy lại bot không gửi ngay; các task khởi động lại lần lượt. Thời gian chờ 20–40 giây, số lệnh 3 và 0 phút tự chạy lại vẫn là hằng số trong `core/transport.py`; chỉ thời gian chờ trả lời là key.
+- Hai câu của OwO không kèm tên ai: `Your inventory is empty` và thẻ yêu cầu chấp nhận luật. Bot chỉ coi là của mình khi câu đó đến trong 5 giây sau lệnh của bot (câu túi trống chỉ tính cho `owo inv`), và ưu tiên câu có tên bạn nếu có. Trong kênh nhiều người chơi vẫn có khả năng nhỏ nhận nhầm.
+- OwO yêu cầu chấp nhận luật: bot dừng ngay và chờ bạn. Mở kênh trong Discord, đọc luật, tự nhấn `I accept the OwO Bot Rules` nếu đồng ý, rồi nhấn **Enter** trong console. Bot không bao giờ tự nhấn nút này.
+- Chưa có đội battle: chỉ battle tạm nghỉ và thử lại sau 15 phút, hunt vẫn chạy. Tạo đội bằng `owo team add {animal}`; chạy lại bot thì battle được thử ngay.
 - Dòng trạng thái 5 phút có `replies 118/120` (số trả lời khớp / số lệnh cần trả lời) và `cowoncy ?` (chỉ hiện số khi một câu trả lời của OwO cho biết số dư).
 - File `data/quotes.txt`: mỗi dòng một câu ngắn dùng cho chat exp. Sửa tự do; thiếu file thì chat exp bị bỏ qua và có một cảnh báo.
 
