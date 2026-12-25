@@ -379,6 +379,7 @@ Mở dashboard (`http://127.0.0.1:7270` hoặc địa chỉ HTTPS đã cấu hì
 
 - **Lưu**: trang không tự lưu. Sửa xong bấm **Lưu lại**. Ô nào sai (ngoài khoảng, sai kiểu) được báo ngay dưới ô đó và không có gì được ghi.
 - **Khôi phục mặc định**: nút **Về mặc định** của mục điền sẵn giá trị mặc định. Bấm **Lưu lại** thì mới áp dụng.
+- **Hiệu ứng chuyển động** (nhóm **Giao diện**): chọn **Tự động**, **Đầy đủ** hoặc **Nhẹ**. Lựa chọn này chỉ lưu trong trình duyệt đang dùng, không ghi vào `settings.json` và có hiệu lực ngay.
 - **Ghi file**: mỗi lần lưu, bot ghi `settings.json` (thụt lề 4, giữ nguyên chữ có dấu), rồi nạp lại cấu hình. Từ p19 không còn file sao lưu `.bakN`. Mỗi key đổi có một dòng log `sys config changed via dashboard: <key> = <giá trị>`.
 - **API**: `GET /api/settings` trả danh sách mục, mỗi key kèm kiểu, mặc định, mô tả, giá trị hiện tại. `POST /api/settings` nhận một đối tượng `{"key": giá trị, ...}`. POST có kiểm tra: một giá trị sai thì không ghi gì và trả 400 với danh sách lỗi.
 

@@ -59,13 +59,10 @@
   };
 
   // ==========================================================================
-  // MOTION HELPERS (p21): only opacity, transform and filter; none when the OS asks for reduced motion
+  // MOTION HELPERS (p21): the level (full or light) and the richer effects are in motion.js
   // ==========================================================================
-  var reduceMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-
-  function motionOn() {
-    return !(reduceMotionQuery && reduceMotionQuery.matches);
-  }
+  var motion = window.StydisMotion;
+  var motionOn = motion.isOn;
 
   // Removes and re-adds a class so its CSS animation plays again
   function restartFx(el, cls) {
@@ -119,6 +116,11 @@
     if (el.textContent === value) return;
     el.textContent = value;
     if (motionOn()) restartFx(el, "fx-swap");
+  }
+
+  // A number that changed from a poll counts up to its new value
+  function setNumFx(id, value, format) {
+    motion.count(typeof id === "string" ? $(id) : id, value, format || fmtNumber);
   }
 
   // Telemetry Snapshots
@@ -199,6 +201,16 @@
   // ==========================================================================
   var TABS = ["overview", "logs", "settings"];
 
+  // Full motion: the cards come in one after another (style.css). Light: one short fade.
+  function enterView(view) {
+    if (!motionOn()) return;
+    var cls = motion.isFull() ? "enter" : "fx-in";
+    view.classList.remove("enter", "fx-in");
+    restartFx(view, cls);
+    clearTimeout(view._enterTimer);
+    view._enterTimer = setTimeout(function () { view.classList.remove(cls); }, 1100);
+  }
+
   function setView(tab, animate) {
     TABS.forEach(function (name) {
       var view = $("view-" + name);
@@ -207,7 +219,7 @@
       var wasHidden = view.hidden;
       view.hidden = !on;
       view.classList.toggle("active", on);
-      if (on && wasHidden && animate && motionOn()) restartFx(view, "fx-in");
+      if (on && wasHidden && animate) enterView(view);
     });
   }
 
@@ -321,16 +333,18 @@
     }
 
     // 3. KPI cards
-    setTextFx("stat-hunts", fmtNumber(st.hunts));
-    setTextFx("stat-battles", fmtNumber(st.battles));
-    setTextFx("stat-prays", fmtNumber(st.prays + (st.curses || 0)));
+    setNumFx("stat-hunts", st.hunts);
+    setNumFx("stat-battles", st.battles);
+    setNumFx("stat-prays", st.prays + (st.curses || 0));
 
     // Cowoncy: balance, delta (green / red) and the balance at the start of the run
-    setTextFx("stat-cowoncy", fmtNumber(st.cowoncy));
+    setNumFx("stat-cowoncy", st.cowoncy);
     var hasDelta = st.cowoncy_delta !== null && st.cowoncy_delta !== undefined;
     var cowDelta = $("stat-cowoncy-delta");
     if (cowDelta) {
-      setTextFx(cowDelta, hasDelta ? (st.cowoncy_delta > 0 ? "+" : "") + fmtNumber(st.cowoncy_delta) : "");
+      setNumFx(cowDelta, hasDelta ? st.cowoncy_delta : null, function (n) {
+        return n === null ? "" : (n > 0 ? "+" : "") + fmtNumber(n);
+      });
       cowDelta.classList.toggle("good", hasDelta && st.cowoncy_delta > 0);
       cowDelta.classList.toggle("bad", hasDelta && st.cowoncy_delta < 0);
       cowDelta.classList.toggle("off", !hasDelta || st.cowoncy_delta === 0);
@@ -339,10 +353,10 @@
     setTextFx("stat-cowoncy-start", hasStart ? fmtNumber(st.cowoncy_initial) : "");
 
     // Gems used / inventory checks
-    setTextFx("stat-gems-used", fmtNumber(st.gems_used));
+    setNumFx("stat-gems-used", st.gems_used);
     setTextFx("stat-gems-inv", fmtNumber(st.gems_inv));
 
-    setTextFx("stat-boss", fmtNumber(st.boss_joined));
+    setNumFx("stat-boss", st.boss_joined);
 
     // Health (tri-metric pills)
     setTextFx("stat-warn", fmtNumber(st.warnings));
@@ -449,6 +463,11 @@
   // ==========================================================================
   // LOCAL 1-SECOND TIMER TICK (CLOCKS, COUNTDOWNS, RATES): text only, no animation
   // ==========================================================================
+  // The bar slides inside its track: moving it costs less than resizing it
+  function setFill(el, pct) {
+    el.style.transform = "translateX(" + (pct - 100).toFixed(1) + "%)";
+  }
+
   function tick() {
     if (!snap) return;
 
@@ -521,7 +540,7 @@
           // Visual countdown percentage
           var totalApprox = Math.max(s.remaining_seconds, 60);
           var progressPct = Math.min(100, Math.max(5, (remSec / totalApprox) * 100));
-          fillEl.style.width = progressPct.toFixed(1) + "%";
+          setFill(fillEl, progressPct);
         }
       }
     } else {
@@ -557,7 +576,7 @@
     var autoWrap = $("autostop-wrap");
     if (autoWrap) autoWrap.hidden = !a.enabled;
     var autoFill = $("autostop-fill");
-    if (autoFill) autoFill.style.width = aPct.toFixed(1) + "%";
+    if (autoFill) setFill(autoFill, aPct);
   }
 
   // ==========================================================================
@@ -613,6 +632,7 @@
 
   // The overview feed: the newest log lines in plain words. A line no rule knows is shown as it was logged.
   var FEED_SIZE = 6;
+  var feedShown = "";
   var FEED_RULES = [
     [/^(?:sent: \S+ |SENT (?:ow\S* )?)(\w+)/, "message-circle", "Đã gửi lệnh $1"],
     [/^reply found for (.+?) after/, "check", "OwO đã trả lời $1"],
@@ -655,14 +675,25 @@
     var box = $("feed");
     if (!box) return;
     var items = [];
+    var seen = Object.create(null);
     for (var i = rawLogLines.length - 1; i >= 0 && items.length < FEED_SIZE; i--) {
       var item = feedItem(rawLogLines[i]);
-      if (item) items.push(item);
+      if (!item) continue;
+      seen[rawLogLines[i]] = (seen[rawLogLines[i]] || 0) + 1;
+      item.key = seen[rawLogLines[i]] + " " + rawLogLines[i];
+      items.push(item);
     }
-    if (!items.length) return;
+    var shown = items.map(function (item) { return item.key; }).join("\n");
+    if (!items.length || shown === feedShown) return;
+    feedShown = shown;
+    motion.list(box, function () { fillFeed(box, items); });
+  }
+
+  function fillFeed(box, items) {
     box.textContent = "";
     items.forEach(function (item) {
       var li = document.createElement("li");
+      li._key = item.key;
       li.className = item.level === "WARNING" ? "is-warn" : (item.level === "INFO" ? "" : "is-err");
       var ico = document.createElement("span");
       ico.className = "feed-ico";
@@ -828,7 +859,7 @@
         added.forEach(function (row) {
           row.classList.remove("fx-in");
         });
-      }, 220);
+      }, 600);
     }
 
     trimRows();
@@ -1087,6 +1118,7 @@
   function setLook(open) {
     if (!look || !btnLook) return;
     look.hidden = !open;
+    if (open && motionOn()) restartFx(look, motion.isFull() ? "fx-pop" : "fx-in");
     btnLook.setAttribute("aria-expanded", open ? "true" : "false");
   }
   if (look && btnLook) {
@@ -1109,35 +1141,56 @@
   }
   swatches.forEach(function (s) {
     s.addEventListener("click", function () {
-      document.documentElement.dataset.accent = s.dataset.accent;
+      motion.reveal(s, function () {
+        document.documentElement.dataset.accent = s.dataset.accent;
+        markAccent();
+      });
       try {
         window.localStorage.setItem("stydis-accent", s.dataset.accent);
       } catch (e) {
         /* storage blocked: the choice lasts for this page only */
       }
-      markAccent();
     });
   });
   markAccent();
 
-  // Theme toggle (p21): the colour change fades for 300 ms, then the choice is saved
+  // Theme toggle
   var btnTheme = $("btn-theme");
   if (btnTheme) {
     btnTheme.addEventListener("click", function () {
       var root = document.documentElement;
       var next = root.dataset.theme === "light" ? "dark" : "light";
-      root.classList.add("theme-switching");
-      root.dataset.theme = next;
+      motion.reveal(btnTheme, function () { root.dataset.theme = next; });
       try {
         window.localStorage.setItem(THEME_KEY, next);
       } catch (e) {
         /* storage blocked: the choice lasts for this page only */
       }
-      setTimeout(function () {
-        root.classList.remove("theme-switching");
-      }, 300);
     });
   }
+
+  // Shortcut from the look menu to Settings, page "Giao diện"
+  if ($("btn-motion")) $("btn-motion").addEventListener("click", function () {
+    setLook(false);
+    switchTab("settings", true);
+    var page = document.querySelector('#category-nav [data-category="look"]');
+    page.click();
+    page.focus();   // the button that was pressed is hidden now
+  });
+
+  [document.querySelector(".tabs"), $("log-filter-chips"), $("category-nav")].forEach(motion.marker);
+
+  // The cat rests while it is scrolled out of sight, and hops when it is clicked
+  var hero = $("hero");
+  if (hero && window.IntersectionObserver) {
+    new IntersectionObserver(function (entries) {
+      hero.classList.toggle("offscreen", !entries[entries.length - 1].isIntersecting);
+    }).observe(hero);
+  }
+  var cat = document.querySelector(".hero-cat");
+  if (cat) cat.addEventListener("click", function () {
+    if (motion.isFull()) restartFx(cat, "hop");
+  });
 
   // Refresh Button: the icon turns while the fetch runs; the rest of the page stays usable
   var btnRefresh = $("btn-refresh");
@@ -1254,6 +1307,7 @@
   function initRouting() {
     var isSettings = tabFromUrl() === "settings";
     switchTab(tabFromUrl(), false);
+    if (motion.isFull()) enterView($("view-" + tabFromUrl()));
 
     if (isSettings) {
       // settings.js loads after this script: the form is requested once the page has finished loading

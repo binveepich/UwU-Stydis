@@ -21,10 +21,12 @@
       root.dataset.accent = ["pink", "mint", "sky", "amber"].indexOf(accent) >= 0 ? accent : "pink";
     })();
   </script>
+  <script src="/static/motion.js"></script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body{% if config.STYDIS_PREVIEW %} data-preview{% endif %}>
   {% include "_icons.html" %}
+  <div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="shell">
 
   <!-- ================= SIDE BAR (desktop) / TOP AND BOTTOM BARS (phone) ================= -->
@@ -57,6 +59,7 @@
         <button type="button" class="swatch" data-accent="sky" aria-label="Màu xanh trời"></button>
         <button type="button" class="swatch" data-accent="amber" aria-label="Màu hổ phách"></button>
       </div>
+      <button type="button" id="btn-motion" class="link-btn">Hiệu ứng chuyển động{{ icon("chevron-right") }}</button>
     </div>
   </header>
 
@@ -204,9 +207,21 @@
           <button type="button" class="cat-pill" data-category="auto" aria-pressed="false">{{ icon("activity") }}<span>Tự động</span></button>
           <button type="button" class="cat-pill" data-category="notify" aria-pressed="false">{{ icon("bell") }}<span>Thông báo</span></button>
           <button type="button" class="cat-pill" data-category="system" aria-pressed="false">{{ icon("monitor") }}<span>Hệ thống</span></button>
+          <button type="button" class="cat-pill" data-category="look" aria-pressed="false">{{ icon("palette") }}<span>Giao diện</span></button>
         </nav>
         <div>
           <div id="settingsForm" class="settings-form" aria-live="polite"></div>
+          <section id="motion-panel" class="card motion-panel" aria-labelledby="motion-title" hidden>
+            <h2 id="motion-title">Hiệu ứng chuyển động</h2>
+            <p class="soft">Chỉ áp dụng cho trình duyệt trên máy này. Chọn là đổi ngay, không cần bấm Lưu lại.</p>
+            <div class="motion-options" role="radiogroup" aria-labelledby="motion-title">
+              <label class="motion-option"><input type="radio" name="motion" value="auto">{{ icon("gauge") }}<span><strong>Tự động</strong><small>Bật hiệu ứng đầy đủ, tự chuyển sang nhẹ khi thấy máy chạy chậm.</small></span></label>
+              <label class="motion-option"><input type="radio" name="motion" value="full">{{ icon("sparkles") }}<span><strong>Đầy đủ</strong><small>Nền chuyển động, mèo cử động, số chạy, chuyển trang mượt. Hợp với máy khỏe.</small></span></label>
+              <label class="motion-option"><input type="radio" name="motion" value="light">{{ icon("feather") }}<span><strong>Nhẹ</strong><small>Tắt mọi thứ chuyển động liên tục, chỉ giữ hiệu ứng mờ dần rất ngắn. Hợp với máy yếu hoặc khi cần tiết kiệm pin.</small></span></label>
+            </div>
+            <p class="motion-status"><span id="motion-status" role="status"></span> <span id="motion-fps"></span></p>
+            <button type="button" id="btn-motion-retry" class="btn" hidden>{{ icon("refresh-cw") }}Đo lại tốc độ máy</button>
+          </section>
           <p id="settings-empty" class="card soft" hidden>Không tìm thấy cài đặt nào. Hãy thử từ khác, ví dụ: boss, nghỉ, gem.</p>
           <label class="tech-toggle"><input type="checkbox" id="show-keys"> Hiện tên kỹ thuật trong settings.json</label>
         </div>
