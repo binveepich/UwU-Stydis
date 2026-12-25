@@ -23,8 +23,9 @@ import threading
 import time
 import traceback
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOG_DIR = os.path.join(BASE_DIR, "logs")
+from utils.paths import data_path
+
+LOG_DIR = data_path("logs")
 LOG_PREFIX = "bot_"                                  # p08: logs/bot_2026-11-14_035700.log
 _RUN_LOG_RE = re.compile(r"^bot_(\d{4}-\d\d-\d\d_\d{6})(?:_(\d+))?\.log$")
 ROOT_NAME = "owo"

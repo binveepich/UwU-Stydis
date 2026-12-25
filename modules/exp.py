@@ -21,13 +21,14 @@ import requests
 from core.log import get_logger, cli
 from core.scheduler import Task
 from core.transport import PRIORITY
+from utils.paths import resource_path
 
 log = get_logger("exp")
 ui = cli("exp")
 
 QUOTE_API_URL = "https://dummyjson.com/quotes/random"
 QUOTE_API_TIMEOUT = 5.0
-QUOTES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "quotes.txt")
+QUOTES_FILE = resource_path("data", "quotes.txt")
 NO_REPEAT = 20       # a local quote line is not sent again within the last 20 lines
 FIRST_DELAY = (60.0, 120.0)
 

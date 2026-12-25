@@ -289,6 +289,7 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 ## 16. Tham số dòng lệnh
 
 - `python main.py --max-runtime-seconds 1800` : tự dừng sau 1800 giây (thắng `auto_stop_seconds`). Bot ghi `autoStop: reached 1800 s, stopping`, dừng scheduler, sender và gateway rồi thoát với mã 0 trong vòng 10 giây (nếu chưa thoát được thì bị buộc thoát).
+- `python main.py --worker` : dành cho ứng dụng desktop. Bot nhận lệnh `stop` / `resume` qua đầu vào chuẩn và tự dừng khi đầu vào đóng. Khi chạy tay, bạn không cần tham số này.
 
 ## 17. Bot chờ câu trả lời của OwO (cổng trả lời)
 
@@ -319,10 +320,17 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 | `2` | token không hợp lệ | báo lỗi, thoát |
 | `3` | không tìm thấy kênh | báo lỗi, thoát |
 | `4` | thiếu gói Python | báo lỗi, thoát |
+| `6` | Stydis đang chạy ở cửa sổ khác | báo lỗi, thoát |
 | khác (ví dụ `1`) | bot lỗi bất ngờ | chờ một phím rồi chạy lại |
 
 - Mỗi lần `run.bat` chạy `python main.py` (kể cả chạy lại sau lỗi) là một lần chạy mới nên có file log mới (mục 12).
 - Cảnh báo xác minh: phiên tạm dừng để người vận hành kiểm tra.
+- **Stydis chỉ chạy một tài khoản.** Khi một bot đang chạy, bot thứ hai không khởi động (mã thoát 6), kể cả khi chạy từ một bản sao ở thư mục khác. Giới hạn này tính theo từng người dùng Windows. Preview không bị giới hạn này.
+
+### Nơi lưu dữ liệu
+
+- `settings.json`, `data/`, `logs/` và `config/` nằm trong thư mục dự án. Muốn để chỗ khác, đặt biến môi trường `STYDIS_DATA_DIR` thành thư mục bạn chọn. Đường dẫn tương đối trong `settings.json` (chứng chỉ LAN) được tính từ thư mục đó.
+- File khóa `bot.lock` nằm trong `%LOCALAPPDATA%\UwU-Stydis` (Linux: `~/.local/share/UwU-Stydis`). Không cần xóa tay: khóa tự nhả khi bot dừng, kể cả khi bot bị tắt đột ngột.
 
 ## 20. Discum đã vá (`discum/`)
 
