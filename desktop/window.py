@@ -21,6 +21,12 @@ LOCK_WAIT = 8.0             # a window that was just closed still waits for its 
 PAGE_WAIT = 30.0
 MB_YESNO, MB_WARNING, ID_YES = 0x04, 0x30, 6
 SW_RESTORE = 9
+FLASH_UNTIL_ACTIVE = 0x03 | 0x0C
+
+
+class _Flash(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint32), ("window", ctypes.c_void_p), ("flags", ctypes.c_uint32),
+                ("count", ctypes.c_uint32), ("timeout", ctypes.c_uint32)]
 
 
 def message(text, flags=0):
@@ -53,17 +59,19 @@ def app_lock():
 
 
 def call_for_help(window):
-    """A captcha waits: a sound, and the window comes to the front."""
+    """A captcha waits: a sound, the window comes to the front, and its taskbar button flashes until it is the active one."""
     import winsound
     from System import Action
     form = window.native
 
     def to_front():
-        if ctypes.windll.user32.IsIconic(form.Handle.ToInt32()):
-            ctypes.windll.user32.ShowWindow(form.Handle.ToInt32(), SW_RESTORE)      # also back to full size if it was
+        user32, handle = ctypes.windll.user32, form.Handle.ToInt32()
+        if user32.IsIconic(handle):
+            user32.ShowWindow(handle, SW_RESTORE)       # also back to full size if it was
         form.TopMost = True             # Windows only lets the active program take the front; this always works
         form.TopMost = False
         form.Activate()
+        user32.FlashWindowEx(ctypes.byref(_Flash(ctypes.sizeof(_Flash), handle, FLASH_UNTIL_ACTIVE, 0, 0)))
 
     try:
         winsound.PlaySound("SystemExclamation", winsound.SND_ALIAS | winsound.SND_ASYNC)

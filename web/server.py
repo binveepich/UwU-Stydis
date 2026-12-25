@@ -296,7 +296,8 @@ def build_status(now=None, scheme="http"):
         "gems": {"active": active, "status": gem_status},
         "sleep": sleep,
         "captcha": captcha,
-        "waiting_for_owner": "no_reply" in (s.get("paused_reasons") or []),     # nothing goes on until they resume
+        # "no_reply" / "rules" while nothing goes on until the owner resumes, else None
+        "waiting_for_owner": (s.get("owner_pause") or "no_reply") if "no_reply" in (s.get("paused_reasons") or []) else None,
         "autostop": autostop,
         "command_timing": s.get("command_timing"),
         "info": [[str(k), _redact(str(v))] for k, v in (s.get("info") or [])],

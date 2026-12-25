@@ -427,7 +427,7 @@ Cửa sổ riêng để dùng Stydis mà không cần trình duyệt hay sửa `
 - **Chạy**: nút **Chạy** / **Dừng**, số liệu và nhật ký. Đóng cửa sổ thì bot cũng dừng. Bot lỗi thì lý do hiện ngay dưới nút.
 - **Tài khoản**: nhập, đổi hoặc xóa token và ID kênh khi bot đang dừng. Chỉ có một tài khoản. **Kiểm tra token** hỏi Discord xem token còn dùng được không.
 - **Cài đặt**: các mục như ở mục 23, trừ Dashboard và CLI. Khi bot đang dừng, thay đổi được ghi vào `settings.json` cho lần chạy sau.
-- **Captcha**: bot tạm dừng, cửa sổ hiện lên trước kèm âm thanh. Bấm **Mở trang xác minh**, tự giải captcha trong trình duyệt. Bot chạy tiếp khi OwO xác nhận, hoặc khi bạn bấm **Tôi đã giải xong**.
+- **Captcha**: bot tạm dừng, cửa sổ hiện lên trước kèm âm thanh, biểu tượng trên thanh tác vụ nhấp nháy tới khi bạn mở cửa sổ. Bấm **Mở trang xác minh**, tự giải captcha trong trình duyệt. Bot chạy tiếp khi OwO xác nhận, hoặc khi bạn bấm **Tôi đã giải xong**.
 - **Token được mã hóa** bằng DPAPI của Windows và lưu trong `settings.json` dưới dạng `"dpapi:..."`. Chỉ người dùng Windows đã lưu mới đọc được, nên chép tệp sang máy khác thì phải nhập lại token. Token viết tay dạng thường vẫn dùng được với `main.py`, và được mã hóa khi bạn mở ứng dụng. Chương trình khác chạy bằng chính người dùng Windows đó vẫn có thể giải mã.
 - **Dữ liệu**: cùng chỗ với `main.py` (mục 19), thêm `data/app.json` (đã đọc lưu ý lần đầu) và `webview/` (bộ nhớ của cửa sổ, ví dụ màu nền đã chọn).
 - Ứng dụng không mở dashboard ở cổng 7270, trừ khi bạn bật LAN trong `settings.json`. Trang Tài khoản không bao giờ có trên dashboard.

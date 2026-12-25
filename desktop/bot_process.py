@@ -72,8 +72,15 @@ class BotProcess:
 
     def resume(self):
         """Continue after the no-reply pause. False when no bot runs."""
+        return self._tell("resume")
+
+    def captcha_solved(self):
+        """The person says the captcha is solved. False when no bot runs."""
+        return self._tell("captcha_solved")
+
+    def _tell(self, name):
         with self._lock:
-            return self.running and self._send("resume")
+            return self.running and self._send(name)
 
     def stop(self, timeout=STOP_SECONDS):
         """Stop the bot and wait for its end; it is killed when `timeout` passes. Returns the exit code."""

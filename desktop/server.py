@@ -12,10 +12,13 @@ import requests
 from flask import Flask, Response, jsonify, redirect, render_template, request
 
 from data.config import CONFIG_SCHEMA
+from core.log import get_logger
 from desktop import account
 from desktop.controller import HIDDEN_SECTIONS, BotOffline
 from utils.paths import resource_path
 from web.server import _lines_param, _make_server
+
+log = get_logger("desktop")
 
 PORT = 47270                # the look of the page is remembered per address, so the port stays the same when it is free
 COOKIE = "stydis_app"
@@ -57,6 +60,11 @@ def create_desktop_app(controller, open_url=webbrowser.open):
     def account_error(error):
         return jsonify(ok=False, error=str(error)), 400
 
+    @app.errorhandler(OSError)
+    def file_error(error):
+        log.error("a file could not be read or written: %s", error)
+        return jsonify(ok=False, error="Không đọc hoặc ghi được tệp. Hãy kiểm tra quyền của thư mục Stydis."), 500
+
     @app.get("/open")
     def open_window():
         key = app.extensions["open_key"]
@@ -86,8 +94,8 @@ def create_desktop_app(controller, open_url=webbrowser.open):
                 return jsonify(ok=False, error=error), 409
         elif action == "stop":
             controller.stop()
-        elif action == "resume":
-            if not controller.resume():
+        elif action in ("resume", "captcha_solved"):
+            if not getattr(controller.bot, action)():
                 return jsonify(ok=False, error="Bot không còn chạy."), 409
         else:
             return jsonify(ok=False, error="unknown action"), 400

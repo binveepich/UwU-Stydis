@@ -121,8 +121,12 @@ def finish_stop(bot):
 
 def resume_from_app():
     if bot_instance is not None:
-        bot_instance.resume_after_captcha()
         bot_instance.resume_after_no_reply()
+
+
+def captcha_solved_from_app():
+    if bot_instance is not None:
+        bot_instance.resume_after_captcha()
 
 
 def launch_app_server(cfg):
@@ -371,7 +375,8 @@ def main(argv=None):
     log.info("starting | v%s | python %s | pid %s", BotConstants.VERSION, sys.version.split()[0], os.getpid())
     log.info("log file: %s", os.path.basename(current_log_file() or "(none)"))      # p08: one file per run
     if args.worker:
-        app_link.start(sys.stdin.fileno(), stop_from_app, resume_from_app)
+        app_link.start(sys.stdin.fileno(), stop_from_app,
+                       {"resume": resume_from_app, "captcha_solved": captcha_solved_from_app})
 
     try:
         os.makedirs(paths.DATA_DIR, exist_ok=True)

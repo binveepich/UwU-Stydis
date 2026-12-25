@@ -19,6 +19,8 @@ from desktop.controller import Controller
 from desktop.server import COOKIE, AppServer, create_desktop_app
 from test_bot_process import no_internet, own_folders, read_log, wait_until, write_settings  # noqa: F401
 from utils import secret_box
+from web import bot_state
+from web.server import build_status
 
 TOKEN = "fake." + "x" * 30
 CHANNEL = "123456789012345678"
@@ -149,6 +151,10 @@ class FakeBot:
         self.calls.append("resume")
         return self.running
 
+    def captcha_solved(self):
+        self.calls.append("captcha_solved")
+        return self.running
+
 
 @pytest.fixture
 def controller(workdir):
@@ -225,8 +231,9 @@ def test_run_needs_the_notice_and_an_account(pages, controller):
     assert call(pages, "POST", "/api/account", json={"token": TOKEN, "channel": CHANNEL}).status_code == 400   # stop first
     assert call(pages, "DELETE", "/api/account").status_code == 400
     assert call(pages, "POST", "/api/run", json={"action": "resume"}).status_code == 200
+    assert call(pages, "POST", "/api/run", json={"action": "captcha_solved"}).status_code == 200
     assert call(pages, "POST", "/api/run", json={"action": "stop"}).status_code == 200
-    assert controller.bot.calls == ["start", "resume", "stop"]
+    assert controller.bot.calls == ["start", "resume", "captcha_solved", "stop"]
     assert call(pages, "POST", "/api/run", json={"action": "resume"}).status_code == 409
     assert call(pages, "POST", "/api/run", json={"action": "other"}).status_code == 400
 
@@ -234,12 +241,51 @@ def test_run_needs_the_notice_and_an_account(pages, controller):
 @pytest.mark.parametrize("code, by_user, words", [(2, False, "Token"), (3, False, "kênh"), (1, False, "lỗi"),
                                                   (-9, False, "lỗi"), (0, False, ""), (1, True, "")])
 def test_the_reason_of_an_end_is_shown(pages, controller, code, by_user, words):
+    controller.accept_risk()
+    account.save(controller.settings_file, TOKEN, CHANNEL)
+    assert controller.start() is None
     if by_user:
         controller.stop()
-    controller.bot.exit_code = code
+    controller.bot.running, controller.bot.exit_code = False, code
     status = call(pages, "GET", "/api/status").json
     assert status["state"] == "stopped"
     assert words in status["app"]["message"] and bool(status["app"]["message"]) == bool(words)
+
+
+@pytest.mark.parametrize("change", ["save", "remove"])
+def test_a_changed_account_ends_the_message_about_the_old_one(pages, controller, change):
+    controller.accept_risk()
+    account.save(controller.settings_file, TOKEN, CHANNEL)
+    assert controller.start() is None
+    controller.bot.running, controller.bot.exit_code = False, 2
+    assert call(pages, "GET", "/api/status").json["app"]["message"]
+    if change == "save":
+        call(pages, "POST", "/api/account", json={"token": TOKEN[::-1], "channel": CHANNEL})
+    else:
+        call(pages, "DELETE", "/api/account")
+    assert call(pages, "GET", "/api/status").json["app"]["message"] == ""
+
+
+def test_a_file_that_cannot_be_used_gives_a_readable_answer(pages, controller, monkeypatch):
+    with open(controller.settings_file, "w", encoding="utf-16") as f:
+        f.write("{}")
+    before = open(controller.settings_file, "rb").read()
+    assert call(pages, "GET", "/api/settings").json["errors"]
+    assert call(pages, "GET", "/api/account").json["error"]
+    assert open(controller.settings_file, "rb").read() == before
+
+    def read_only():
+        raise PermissionError("read-only")
+    monkeypatch.setattr(controller, "accept_risk", read_only)
+    answer = call(pages, "POST", "/api/risk")
+    assert answer.status_code == 500 and answer.json["error"]
+
+
+def test_the_page_learns_why_the_bot_waits_for_its_owner(pages):
+    for reasons, why, expected in ((["no_reply"], "rules", "rules"), (["no_reply"], None, "no_reply"), ([], "rules", None)):
+        bot_state.update_many(paused_reasons=reasons, owner_pause=why)
+        assert build_status()["waiting_for_owner"] == expected
+    bot_state.reset()
 
 
 def test_the_verification_page_opens_in_the_browser(pages):
@@ -275,7 +321,7 @@ def waiting_bot(monkeypatch):
     bot.stop_event, bot._resume_event, bot._captcha_lock = threading.Event(), threading.Event(), threading.Lock()
     bot.captcha_flag, bot.farming_paused, bot.gems = None, False, None
     bot.sender = types.SimpleNamespace(pause=lambda r: did.append("pause " + r), resume=lambda r: did.append("resume " + r),
-                                       reset_unanswered=lambda: None)
+                                       pause_rejecting=lambda r: did.append("reject " + r), reset_unanswered=lambda: None)
     bot.scheduler = types.SimpleNamespace(pause=lambda r: None, resume=lambda r: None,
                                           restart_staggered=lambda: did.append("staggered"))
     session = types.SimpleNamespace(user={"id": "7"})
@@ -287,7 +333,7 @@ def waiting_bot(monkeypatch):
     monkeypatch.setattr(app_link, "send", lambda **message: did.append(message))
     receive(bot, "1", "spam", "owo", "<@7> please verify that you are human! (captcha)")
     assert wait_until(lambda: "captcha_detected" in did)
-    assert bot.captcha_flag and {"captcha": True} in did
+    assert bot.captcha_flag and {"captcha": True} in did and "reject captcha_operator_required" in did
     did.clear()
     return bot, did
 
@@ -317,6 +363,29 @@ def test_nothing_else_ends_the_captcha_pause(waiting_bot, channel, author, text)
     bot, did = waiting_bot
     receive(bot, "2", channel, author, text)
     assert bot.captcha_flag and did == []
+
+
+def test_the_confirmation_may_come_as_component_text(waiting_bot):
+    bot, _did = waiting_bot
+    message = {"id": "2", "channel_id": "dm", "author": {"id": "owo"}, "content": "",
+               "components": [{"type": 17, "components": [{"type": 10, "content": VERIFIED}]}]}
+    bot.events._security(types.SimpleNamespace(event=types.SimpleNamespace(message=True),
+                                               parsed=types.SimpleNamespace(auto=lambda: message)))
+    assert not bot.captcha_flag
+
+
+def test_a_captcha_during_the_resume_of_the_last_one_still_pauses(waiting_bot):
+    bot, did = waiting_bot
+    warning = threading.Thread(target=receive, args=(bot, "2", "spam", "owo", "<@7> please verify that you are human! (captcha)"))
+
+    def restart():
+        warning.start()
+        time.sleep(0.2)             # the warning is being handled while this resume is not finished
+    bot.scheduler.restart_staggered = restart
+    assert bot.resume_after_captcha()
+    warning.join(5)
+    assert bot.captcha_flag and bot.events.captcha_detected
+    assert did.index("resume captcha_operator_required") < did.index("pause captcha_operator_required")
 
 
 def test_the_person_can_say_it_is_solved_once(waiting_bot):

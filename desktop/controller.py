@@ -43,7 +43,7 @@ class Controller:
         self._link = None                       # (address, key) of the running bot
         self._last_status = None                # shown after the bot stopped
         self._stopping = False
-        self._stopped_by_user = False
+        self._exit_explained = True             # the end of the last run needs no message (any more)
 
     # ---- the bot -----------------------------------------------------------------------------------------------------
     def on_message(self, message):
@@ -62,7 +62,7 @@ class Controller:
             if self.bot.running:
                 return None
             self._link = self._last_status = None
-            self._stopped_by_user = False
+            self._exit_explained = False
             try:
                 self.bot.start()
             except OSError:
@@ -72,14 +72,11 @@ class Controller:
 
     def stop(self):
         with self._lock:
-            self._stopped_by_user = self._stopping = True
+            self._exit_explained = self._stopping = True
             try:
                 self.bot.stop()
             finally:
                 self._stopping = False
-
-    def resume(self):
-        return self.bot.resume()
 
     # ---- the way to the running bot ----------------------------------------------------------------------------------
     def ask_bot(self, method, path, wait=0.0, **options):
@@ -114,7 +111,7 @@ class Controller:
                 doc["state"] = doc["state"] if self._last_status else "starting"
             else:
                 doc["state"] = "stopped"
-                doc["waiting_for_owner"] = False
+                doc["waiting_for_owner"] = None
                 doc["captcha"] = dict(doc["captcha"], active=False)
                 doc["sleep"] = dict(doc["sleep"], active=False)
                 doc["autostop"] = dict(doc["autostop"], remaining_seconds=None)
@@ -124,7 +121,7 @@ class Controller:
 
     def exit_message(self):
         code = self.bot.exit_code
-        if not code or self._stopped_by_user:       # running, never started, or a normal end
+        if not code or self._exit_explained:        # running, never started, or a normal end
             return ""
         return EXIT_TEXT.get(code, EXIT_OTHER)
 
@@ -167,7 +164,7 @@ class Controller:
         with self._lock:
             try:
                 editor = SettingsEditor(Config(self.settings_file))
-            except (ConfigError, OSError):
+            except (ConfigError, OSError, ValueError):          # ValueError: not UTF-8
                 return 500, {"ok": False, "errors": ["không đọc được settings.json"]}
             if changes is None:
                 return 200, editor.payload()
@@ -181,7 +178,8 @@ class Controller:
             if self.bot.running:
                 raise account.AccountError("Hãy dừng bot trước khi đổi tài khoản.")
             change(self.settings_file, *args)
-            self._last_status = None            # the numbers belong to the old account
+            self._last_status = None            # the numbers and the error belong to the old account
+            self._exit_explained = True
 
     # ---- the notice of the first start -------------------------------------------------------------------------------
     @property

@@ -54,7 +54,9 @@
         note = "Bạn chưa nhập tài khoản. Hãy mở mục Tài khoản để nhập token và ID kênh.";
       }
     } else if (doc.waiting_for_owner && !captcha) {
-      note = "OwO không trả lời nhiều lần liền. Hãy xem kênh trong Discord rồi bấm Chạy tiếp.";
+      note = doc.waiting_for_owner === "rules"
+        ? "OwO cần bạn đồng ý quy định của OwO trước. Hãy mở kênh trong Discord, đọc và chấp nhận quy định, rồi bấm Chạy tiếp."
+        : "OwO không trả lời nhiều lần liền. Hãy xem kênh trong Discord rồi bấm Chạy tiếp.";
       warn = true;
     } else if (!captcha) {
       note = "Đóng cửa sổ này thì bot cũng dừng.";
@@ -102,7 +104,9 @@
   });
 
   $("btn-continue").addEventListener("click", function () {
-    send("POST", "/api/run", { action: "resume" }).then(function () {
+    // what the button said when it was pressed: a captcha that came a moment later stays untouched
+    var action = lastDoc.captcha.active ? "captcha_solved" : "resume";
+    send("POST", "/api/run", { action: action }).then(function () {
       toast("Bot sẽ chạy tiếp sau vài giây.", "success");
     }, function (error) {
       toast(error.message, "error");

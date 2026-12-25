@@ -226,7 +226,7 @@ def test_a_packaged_app_starts_itself(monkeypatch):
 def test_app_link_commands(sent, expected):
     seen = []
     read, write = os.pipe()
-    thread = app_link.start(read, lambda: seen.append("stop"), lambda: seen.append("resume"))
+    thread = app_link.start(read, lambda: seen.append("stop"), {"resume": lambda: seen.append("resume")})
     os.write(write, sent)
     os.close(write)
     thread.join(5)
@@ -266,7 +266,6 @@ def test_a_resume_from_the_app_ends_the_waiting_thread(monkeypatch):
     bot.stop_event, bot.config, bot.scheduler = threading.Event(), types.SimpleNamespace(stopped=False), None
     bot._no_reply_lock, bot._no_reply_resume = threading.Lock(), threading.Event()
     bot._no_reply_paused, bot.no_reply_pauses = False, 0
-    bot._captcha_lock, bot.captcha_flag = threading.Lock(), None
     calls = []
     bot.sender = types.SimpleNamespace(pause_rejecting=lambda reason: calls.append("pause"),
                                        reset_unanswered=lambda: None, resume=lambda reason: calls.append("resume"))
@@ -274,7 +273,7 @@ def test_a_resume_from_the_app_ends_the_waiting_thread(monkeypatch):
 
     def waiting():
         return [t for t in threading.enumerate() if t.name == "no-reply-resume"]
-    bot._pause_for_owner("paused")
+    bot._pause_for_owner("no_reply", "paused")
     assert waiting()
     main.resume_from_app()
     assert wait_until(lambda: not waiting(), 5)
