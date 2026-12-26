@@ -44,7 +44,7 @@ Licenses of the included components: the folder "licenses".
 
 
 def git(*args):
-    result = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, encoding="utf-8")
+    result = subprocess.run(["git", "-C", ROOT, "-c", "core.quotePath=false", *args], capture_output=True, text=True, encoding="utf-8")
     return result.stdout.strip() if result.returncode == 0 else None
 
 

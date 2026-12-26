@@ -1,6 +1,8 @@
 """The packaging script, without building: that takes PyInstaller and half a minute."""
 import hashlib
 import os
+import shutil
+import subprocess
 import threading
 import types
 import zipfile
@@ -62,6 +64,22 @@ def test_only_published_files_have_a_source_link(monkeypatch, change, commit):
     answers = {**CLEAN, **change}
     monkeypatch.setattr(build, "git", lambda *args: "abc" if args == ("rev-parse", "HEAD") else answers[args[0]])
     assert build.find_commit() == commit
+
+
+def test_git_gives_names_with_vietnamese_letters_as_they_are(monkeypatch, workdir):
+    if shutil.which("git") is None:
+        pytest.skip("needs git")
+    monkeypatch.setattr(build, "ROOT", os.path.abspath(workdir))
+    subprocess.run(["git", "init", "-q", workdir], check=True)
+    os.makedirs(os.path.join(workdir, "web", "static"))
+    with open(os.path.join(workdir, "web", "static", "khóa.key"), "w"):
+        pass
+    assert build.git("ls-files", "--others", "--", "web") == "web/static/khóa.key"      # find_commit reads these names
+
+
+def test_the_license_of_the_unicode_data_is_there():
+    with open(os.path.join(build.HERE, "licenses", "Python-bundled-software.txt"), encoding="utf-8") as f:
+        assert "UNICODE LICENSE V3" in f.read()
 
 
 def test_accented_capitals_are_found(monkeypatch):
