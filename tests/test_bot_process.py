@@ -226,7 +226,7 @@ def test_a_packaged_app_starts_itself(monkeypatch):
 def test_app_link_commands(sent, expected):
     seen = []
     read, write = os.pipe()
-    thread = app_link.start(read, lambda: seen.append("stop"), lambda: seen.append("resume"))
+    thread = app_link.start(read, lambda: seen.append("stop"), {"resume": lambda: seen.append("resume")})
     os.write(write, sent)
     os.close(write)
     thread.join(5)
@@ -249,14 +249,16 @@ def test_main_waits_until_a_stop_from_another_thread_has_saved_the_state():
     saved = []
     bot = OwOBot.__new__(OwOBot)
     bot.stop_event, bot.stop_finished, bot.stop_reason = threading.Event(), threading.Event(), None
-    bot.config, bot.scheduler, bot.discord_bot = types.SimpleNamespace(), None, None
+    bot.config, bot.scheduler = types.SimpleNamespace(), None
     bot.sender = types.SimpleNamespace(stop=lambda: time.sleep(0.3), counts={})      # a send is in flight
-    bot.state = types.SimpleNamespace(save=lambda: saved.append(True))
+    bot.state = types.SimpleNamespace(save=lambda: saved.append("state"))
+    gateway = types.SimpleNamespace(close=lambda: saved.append("gateway"))
+    bot.discord_bot = types.SimpleNamespace(gateway=gateway)
     threading.Thread(target=bot.request_stop, args=("stopped from the app", 0), daemon=True).start()
     assert wait_until(lambda: bot.stop_reason)
     assert not saved
     main.finish_stop(bot)
-    assert saved
+    assert saved == ["state", "gateway"]         # closing can take seconds on a dead network: the state goes first
 
 
 def test_a_resume_from_the_app_ends_the_waiting_thread(monkeypatch):
@@ -271,7 +273,7 @@ def test_a_resume_from_the_app_ends_the_waiting_thread(monkeypatch):
 
     def waiting():
         return [t for t in threading.enumerate() if t.name == "no-reply-resume"]
-    bot._pause_for_owner("paused")
+    bot._pause_for_owner("no_reply", "paused")
     assert waiting()
     main.resume_from_app()
     assert wait_until(lambda: not waiting(), 5)

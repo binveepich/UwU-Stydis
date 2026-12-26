@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
-  <title>Stydis {{ 'Dashboard Preview' if config.STYDIS_PREVIEW else 'Dashboard' }}</title>
+  <title>Stydis{{ '' if config.DESKTOP_APP else ' Dashboard Preview' if config.STYDIS_PREVIEW else ' Dashboard' }}</title>
   <!-- Theme and accent before the stylesheet, so the first paint has no flash -->
   <script>
     (function () {
@@ -24,7 +24,7 @@
   <script src="/static/motion.js"></script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body{% if config.STYDIS_PREVIEW %} data-preview{% endif %}>
+<body{% if config.STYDIS_PREVIEW %} data-preview{% endif %}{% if config.DESKTOP_APP %} data-desktop{% endif %}>
   {% include "_icons.html" %}
   <div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="shell">
@@ -37,8 +37,12 @@
     </a>
 
     <nav class="tabs" role="tablist" aria-label="Các trang">
-      <button type="button" class="tab-btn active" id="tab-btn-overview" role="tab" aria-selected="true" aria-controls="view-overview">{{ icon("layout-dashboard") }}<span>Tổng quan</span></button>
+      <button type="button" class="tab-btn active" id="tab-btn-overview" role="tab" aria-selected="true" aria-controls="view-overview">{% if config.DESKTOP_APP %}{{ icon("play") }}<span>Chạy</span>{% else %}{{ icon("layout-dashboard") }}<span>Tổng quan</span>{% endif %}</button>
+      {% if config.DESKTOP_APP %}
+      <button type="button" class="tab-btn" id="tab-btn-account" role="tab" aria-selected="false" aria-controls="view-account">{{ icon("user-round") }}<span>Tài khoản</span></button>
+      {% else %}
       <button type="button" class="tab-btn" id="tab-btn-logs" role="tab" aria-selected="false" aria-controls="view-logs">{{ icon("scroll-text") }}<span>Nhật ký</span></button>
+      {% endif %}
       <button type="button" class="tab-btn" id="tab-btn-settings" role="tab" aria-selected="false" aria-controls="view-settings">{{ icon("sliders-horizontal") }}<span>Cài đặt</span></button>
     </nav>
 
@@ -75,6 +79,14 @@
         <div class="hero-text">
           <h1 id="hero-state">Đang khởi động</h1>
           <p id="hero-hint">Chờ một chút để Stydis kết nối.</p>
+          {% if config.DESKTOP_APP %}
+          <div class="run-box">
+            <button type="button" id="btn-run" class="btn btn-primary btn-run" disabled><span class="when-idle">{{ icon("play") }}<span>Chạy</span></span><span class="when-busy">{{ icon("square") }}<span id="btn-stop-text">Dừng</span></span></button>
+            <button type="button" id="btn-captcha" class="btn btn-run" hidden>{{ icon("external-link") }}Mở trang xác minh</button>
+            <button type="button" id="btn-continue" class="btn btn-run" hidden>{{ icon("check") }}<span>Chạy tiếp</span></button>
+          </div>
+          <p id="run-note" class="run-note" role="status" hidden></p>
+          {% endif %}
           <aside id="alert-banner" class="alert" data-kind="captcha" hidden aria-live="assertive">
             {{ icon("triangle-alert") }}
             <div><strong id="alert-title"></strong> <span id="alert-message"></span> <small id="alert-meta"></small></div>
@@ -146,7 +158,7 @@
           <div><dt>Tài khoản</dt><dd id="i-account">—</dd></div>
           <div><dt>Bắt đầu lúc</dt><dd id="i-started">—</dd></div>
           <div><dt>Kênh</dt><dd class="copy-cell"><span id="i-channel">—</span><button type="button" id="btn-copy-channel" class="icon-btn small" title="Chép mã kênh" aria-label="Chép mã kênh">{{ icon("copy") }}</button></dd></div>
-          <div><dt>Địa chỉ trang</dt><dd class="copy-cell"><span id="i-dashboard">—</span><button type="button" id="btn-copy-url" class="icon-btn small" title="Chép địa chỉ" aria-label="Chép địa chỉ">{{ icon("copy") }}</button></dd></div>
+          {% if not config.DESKTOP_APP %}<div><dt>Địa chỉ trang</dt><dd class="copy-cell"><span id="i-dashboard">—</span><button type="button" id="btn-copy-url" class="icon-btn small" title="Chép địa chỉ" aria-label="Chép địa chỉ">{{ icon("copy") }}</button></dd></div>{% endif %}
           <div><dt>Phiên bản</dt><dd id="i-version">—</dd></div>
           <div><dt>Tệp nhật ký</dt><dd id="f-log">—</dd></div>
         </dl>
@@ -158,6 +170,7 @@
 
     <!-- ================= NHẬT KÝ ================= -->
     <section id="view-logs" class="view" role="tabpanel" aria-labelledby="tab-btn-logs" hidden>
+      {% if config.DESKTOP_APP %}<button type="button" id="btn-back" class="link-btn back-btn">{{ icon("arrow-left") }}Về trang Chạy</button>{% endif %}
       <div class="view-head">
         <h1>Nhật ký</h1>
         <div id="conn" class="conn" data-state="connecting"><span class="dot" aria-hidden="true"></span><span class="conn-label">đang kết nối…</span></div>
@@ -190,6 +203,7 @@
       </section>
     </section>
 
+    {% if config.DESKTOP_APP %}{% include "_account.html" %}{% endif %}
     <!-- ================= CÀI ĐẶT ================= -->
     <section id="view-settings" class="view" role="tabpanel" aria-labelledby="tab-btn-settings" hidden>
       <div class="view-head">
@@ -250,10 +264,22 @@
     </form>
   </aside>
 
+  {% if config.DESKTOP_APP %}
+  <aside id="risk" class="pw-prompt" role="dialog" aria-modal="true" aria-labelledby="risk-title" hidden>
+    <form id="risk-form">
+      <h2 id="risk-title">Trước khi bắt đầu</h2>
+      <p>Discord cấm tự động hóa tài khoản người dùng. Khi dùng Stydis, tài khoản của bạn <strong>có thể bị khóa</strong>.</p>
+      <p>Stydis chỉ chạy một tài khoản. Khi OwO yêu cầu xác minh, bạn phải tự giải captcha.</p>
+      <div class="pw-actions"><button type="submit" id="btn-risk" class="btn btn-primary">Tôi đã hiểu</button></div>
+    </form>
+  </aside>
+  {% endif %}
+
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script src="/static/app.js"></script>
   <script src="/static/settings-text.js"></script>
   <script src="/static/settings.js"></script>
+  {% if config.DESKTOP_APP %}<script src="/static/desktop.js"></script>{% endif %}
 </body>
 </html>

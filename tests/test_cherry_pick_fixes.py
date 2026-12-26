@@ -640,7 +640,11 @@ def test_security_hook_pauses_and_alerts_once(monkeypatch):
     handler._last_message_id = None
     handler.bot.gems = None
     actions = []
-    handler.bot.apply_captcha_stop_policy = lambda reason: actions.append(reason)
+
+    def policy(reason):
+        handler.captcha_detected = True         # core/bot.py sets it together with the pause
+        actions.append(reason)
+    handler.bot.apply_captcha_stop_policy = policy
     monkeypatch.setattr(handler, "_trigger_alert", lambda: actions.append("alert"))
     monkeypatch.setattr(handler, "_captcha_notify", lambda: actions.append("notify"))
     for index in ("one", "two"):

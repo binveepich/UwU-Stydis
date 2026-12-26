@@ -41,6 +41,14 @@
     offline: ["Không kết nối được", "Kiểm tra xem cửa sổ chạy chương trình còn mở không. Trang sẽ tự thử lại."]
   };
 
+  // The Windows app: the person starts and stops the bot on this page
+  if (document.body.hasAttribute("data-desktop")) {
+    STATE_LABEL.stopped = "Chưa chạy";
+    STATE_TEXT.stopped = ["Sẵn sàng", "Bấm Chạy để bắt đầu."];
+    STATE_TEXT.captcha = ["Cần bạn giải captcha", "Bot đang chờ. Hãy mở trang xác minh và giải captcha, xong thì bot tự chạy tiếp."];
+    STATE_TEXT.offline = ["Mất kết nối", "Hãy đóng Stydis rồi mở lại."];
+  }
+
   var CAPTCHA_EVENT = { detected: "phát hiện", resolved: "đã giải", failed: "không giải được" };
 
   function icon(name) {
@@ -199,7 +207,7 @@
   // ==========================================================================
   // VIEWS: OVERVIEW, LOGS, SETTINGS
   // ==========================================================================
-  var TABS = ["overview", "logs", "settings"];
+  var TABS = ["overview", "account", "logs", "settings"].filter(function (name) { return $("view-" + name); });
 
   // Full motion: the cards come in one after another (style.css). Light: one short fade.
   function enterView(view) {
@@ -231,8 +239,10 @@
     TABS.forEach(function (name) {
       var btn = $("tab-btn-" + name);
       if (!btn) return;
-      btn.classList.toggle("active", name === tab);
-      btn.setAttribute("aria-selected", name === tab ? "true" : "false");
+      // the log has no button of its own in the app: there it belongs to the first page
+      var on = name === tab || (name === "overview" && !$("tab-btn-" + tab));
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
     });
 
     setView(tab, updateUrl !== false);
@@ -256,7 +266,7 @@
     var tab = new URLSearchParams(window.location.search).get("tab");
     var path = window.location.pathname.replace(/\/+$/, "");
     if (tab === "settings" || window.location.hash === "#settings" || path === "/settings") return "settings";
-    return tab === "logs" ? "logs" : "overview";
+    return TABS.indexOf(tab) >= 0 ? tab : "overview";
   }
 
   // ==========================================================================
@@ -603,6 +613,7 @@
         snap = doc;
         snapAt = performance.now();
         render(doc);
+        document.dispatchEvent(new CustomEvent("stydis-status", { detail: doc }));
         safeSetText("last-updated", clockText());
       })
       .catch(function (err) {

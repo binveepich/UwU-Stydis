@@ -324,7 +324,7 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 | khác (ví dụ `1`) | bot lỗi bất ngờ | chờ một phím rồi chạy lại |
 
 - Mỗi lần `run.bat` chạy `python main.py` (kể cả chạy lại sau lỗi) là một lần chạy mới nên có file log mới (mục 12).
-- Cảnh báo xác minh: phiên tạm dừng để người vận hành kiểm tra.
+- Cảnh báo xác minh: phiên tạm dừng để bạn tự giải captcha. Khi OwO nhắn DM xác nhận bạn đã xác minh, bot tự chạy tiếp, các việc bắt đầu lại lần lượt. Stydis không tự giải captcha.
 - **Stydis chỉ chạy một tài khoản.** Khi một bot đang chạy, bot thứ hai không khởi động (mã thoát 6), kể cả khi chạy từ một bản sao ở thư mục khác. Giới hạn này tính theo từng người dùng Windows. Preview không bị giới hạn này.
 
 ### Nơi lưu dữ liệu
@@ -411,6 +411,26 @@ Mở dashboard (`http://127.0.0.1:7270` hoặc địa chỉ HTTPS đã cấu hì
 **Bảo mật.** Mặc định dashboard lắng nghe trên `127.0.0.1`. Chế độ LAN yêu cầu HTTPS và đăng nhập.
 
 **Danh sách đầy đủ** (`CONFIG_SCHEMA` trong `data/config.py`): General (6), Sleep (3), Deep Sleep (4), Gems (4), Weapons (2), Pray (1), Sell (2), Chat Experience (4), Boss (2), Dashboard (3), Log (1), CLI (2), Webhook (8). Giới hạn số và danh sách chọn nằm trong cùng schema; trang và API dùng chung một bộ kiểm tra.
+
+## 24. Ứng dụng Windows (`app.py`)
+
+Cửa sổ riêng để dùng Stydis mà không cần trình duyệt hay sửa `settings.json`. Cần Windows và Microsoft Edge WebView2 (Windows 11 có sẵn).
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-app.txt
+```
+
+```powershell
+.\.venv\Scripts\python.exe app.py
+```
+
+- **Chạy**: nút **Chạy** / **Dừng**, số liệu và nhật ký. Đóng cửa sổ thì bot cũng dừng. Bot lỗi thì lý do hiện ngay dưới nút.
+- **Tài khoản**: nhập, đổi hoặc xóa token và ID kênh khi bot đang dừng. Chỉ có một tài khoản. **Kiểm tra token** hỏi Discord xem token còn dùng được không.
+- **Cài đặt**: các mục như ở mục 23, trừ Dashboard và CLI. Khi bot đang dừng, thay đổi được ghi vào `settings.json` cho lần chạy sau.
+- **Captcha**: bot tạm dừng, cửa sổ hiện lên trước kèm âm thanh, biểu tượng trên thanh tác vụ nhấp nháy tới khi bạn mở cửa sổ. Bấm **Mở trang xác minh**, tự giải captcha trong trình duyệt. Bot chạy tiếp khi OwO xác nhận, hoặc khi bạn bấm **Tôi đã giải xong**.
+- **Token được mã hóa** bằng DPAPI của Windows và lưu trong `settings.json` dưới dạng `"dpapi:..."`. Chỉ người dùng Windows đã lưu mới đọc được, nên chép tệp sang máy khác thì phải nhập lại token. Token viết tay dạng thường vẫn dùng được với `main.py`, và được mã hóa khi bạn mở ứng dụng. Chương trình khác chạy bằng chính người dùng Windows đó vẫn có thể giải mã.
+- **Dữ liệu**: cùng chỗ với `main.py` (mục 19), thêm `data/app.json` (đã đọc lưu ý lần đầu) và `webview/` (bộ nhớ của cửa sổ, ví dụ màu nền đã chọn).
+- Ứng dụng không mở dashboard ở cổng 7270, trừ khi bạn bật LAN trong `settings.json`. Trang Tài khoản không bao giờ có trên dashboard.
 
 ---
 

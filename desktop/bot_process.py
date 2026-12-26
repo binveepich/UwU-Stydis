@@ -4,12 +4,17 @@ There is exactly one account and one bot: start() does nothing while a bot runs,
 start next to another one (utils/single_instance.py).
 """
 import collections
+import json
 import os
 import subprocess
 import sys
 import threading
 
+from core.app_link import MARK
+from core.log import get_logger
 from utils.paths import resource_path
+
+log = get_logger("desktop")
 
 STOP_SECONDS = 15.0         # the bot forces its own exit after 10 s, see main.stop_from_app
 OUTPUT_LINES = 200
@@ -23,8 +28,10 @@ def worker_command():
 
 
 class BotProcess:
-    def __init__(self, command=None):
+    def __init__(self, command=None, on_message=None):
+        """on_message(dict) gets what the bot sends with core/app_link.send(), on the thread that reads its output."""
         self._command = command or worker_command()
+        self._on_message = on_message
         self._lock = threading.RLock()
         self._process = None
         self._reader = None
@@ -65,8 +72,15 @@ class BotProcess:
 
     def resume(self):
         """Continue after the no-reply pause. False when no bot runs."""
+        return self._tell("resume")
+
+    def captcha_solved(self):
+        """The person says the captcha is solved. False when no bot runs."""
+        return self._tell("captcha_solved")
+
+    def _tell(self, name):
         with self._lock:
-            return self.running and self._send("resume")
+            return self.running and self._send(name)
 
     def stop(self, timeout=STOP_SECONDS):
         """Stop the bot and wait for its end; it is killed when `timeout` passes. Returns the exit code."""
@@ -100,8 +114,19 @@ class BotProcess:
             except OSError:
                 pass
 
-    @staticmethod
-    def _read(stream, output):
+    def _read(self, stream, output):
         with stream:
             for line in stream:
-                output.append(line.rstrip("\r\n"))
+                line = line.rstrip("\r\n")
+                if line.startswith(MARK):
+                    self._deliver(line[len(MARK):])
+                elif line:
+                    output.append(line)
+
+    def _deliver(self, text):
+        try:
+            message = json.loads(text)
+            if self._on_message is not None:
+                self._on_message(message)
+        except Exception:                   # reading must go on: a full pipe would block the bot
+            log.exception("a message from the bot could not be handled")

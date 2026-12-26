@@ -5,7 +5,9 @@ import ctypes.wintypes  # used by _trigger_alert (window centering)
 from utils.helpers import UI
 from utils.constants import BotConstants
 from core.log import get_logger, cli
+from core import app_link
 from core import webhook as _webhook   # p05b
+from core.replies import components_text
 
 log = get_logger("events")
 ui_gateway = cli("gateway")
@@ -177,12 +179,16 @@ class EventHandler:
                 return
             self._last_message_id = message_id
 
+            if self.captcha_detected and self._is_verified_notice(m):
+                self.bot.resume_after_captcha()
+                return
+
             result = self._issue_checker(m)
             if result == "captcha":
-                self.captcha_detected = True
                 self.bot.apply_captcha_stop_policy("operator_required")
                 self._trigger_alert()
                 self._captcha_notify()
+                app_link.send(captcha=True)
                 return
 
             if self.bot.gems and self.bot.config.gems_enabled == "YES":
@@ -253,6 +259,22 @@ class EventHandler:
         except:
             pass
 
+    @staticmethod
+    def _text(m):
+        """OwO may send a notice as Components V2 text instead of `content`: both."""
+        try:
+            extra = components_text(m.get("components")) or ""
+        except Exception:
+            extra = ""
+        return (m.get("content") or "") + ("\n" + extra if extra else "")
+
+    def _is_verified_notice(self, m):
+        """OwO's own message, in the DM with this account, that the person solved the captcha."""
+        dm_id = getattr(getattr(self.bot, "watch", None), "dm", None) or getattr(self.bot.config, "dmsID", None)
+        return bool(dm_id and str(m.get("channel_id") or "") == str(dm_id)
+                    and (m.get("author") or {}).get("id") == self.bot.config.OwOID
+                    and "verified that you are human" in self._text(m).casefold())
+
     def _issue_checker(self, m):
         try:
             content = m.get('content', '')
@@ -275,14 +297,7 @@ class EventHandler:
 
             self._current_user_id = my_id
 
-            # OwO may send the notice as Components V2 text instead of `content`: scan both
-            comp_text = ""
-            try:
-                from core.replies import components_text
-                comp_text = components_text(m.get("components")) or ""
-            except Exception:
-                pass
-            combined = content + ("\n" + comp_text if comp_text else "")
+            combined = self._text(m)
 
             mention_pattern = r'<@!?(\d+)>'
             mentions = re.findall(mention_pattern, combined)

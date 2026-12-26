@@ -155,7 +155,7 @@ def resolve_url(config=None, captcha_json_path=None):
 def build_embed(event, data):
     name = (data or {}).get("account") or "?"
     if event == "captcha_detected":
-        return {"title": "⚠️ Captcha detected", "description": "Account: %s, solving..." % name, "color": ORANGE}
+        return {"title": "⚠️ Captcha detected", "description": "Account: %s. The bot is paused until you solve it." % name, "color": ORANGE}
     if event == "captcha_resolved":
         took = (data or {}).get("time_seconds")
         took_text = "%d" % round(took) if isinstance(took, (int, float)) else "?"

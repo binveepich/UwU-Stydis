@@ -74,6 +74,22 @@ Trình duyệt thường tự mở. Nếu không, hãy vào **[http://127.0.0.1:
 > [!TIP]
 > Giữ cửa sổ PowerShell mở khi đang xem. Nhấn **Ctrl + C** để dừng. Lần sau, bạn chỉ cần chạy lại bước 3️⃣.
 
+## 🖥️ Dùng như một ứng dụng Windows
+
+Cửa sổ riêng với ba màn hình **Chạy**, **Tài khoản** và **Cài đặt**. Bạn nhập token và ID kênh ngay trong ứng dụng, rồi bấm **Chạy** hoặc **Dừng**. Hãy đọc [lưu ý về tài khoản thật](#-trước-khi-dùng-tài-khoản-thật) trước.
+
+Sau bước 1️⃣ ở trên, chạy:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-app.txt
+```
+
+```powershell
+.\.venv\Scripts\python.exe app.py
+```
+
+Stydis chỉ chạy một tài khoản. Token được mã hóa cho riêng người dùng Windows của bạn. Khi OwO yêu cầu xác minh, bot tạm dừng, cửa sổ hiện lên kèm âm thanh để bạn tự giải captcha. Chi tiết ở [mục 24 của hướng dẫn](SETTINGS_GUIDE.md).
+
 ## 🎨 Khám phá giao diện
 
 ### 🗺️ Bản đồ dashboard
@@ -164,6 +180,7 @@ Preview đưa dữ liệu giả thẳng vào dashboard. Ứng dụng chính ch�
 | --- | --- |
 | [preview_dashboard.py](preview_dashboard.py) | Chạy dashboard bằng dữ liệu giả |
 | [main.py](main.py) | Điểm vào của ứng dụng chính |
+| [app.py](app.py), [desktop/](desktop) | Ứng dụng Windows: cửa sổ, tài khoản và tiến trình bot |
 | [core/](core) | [Scheduler](core/scheduler.py), [hàng đợi](core/transport.py), [đọc phản hồi](core/replies.py) và nhật ký |
 | [modules/](modules) | Từng tác vụ như Hunt, Pray, Gems |
 | [data/config.py](data/config.py) | Mô tả và kiểm tra cấu hình |
