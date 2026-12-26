@@ -446,7 +446,7 @@ Cần Windows, Python 3.13 và mã nguồn. Người dùng bản đóng gói th�
 
 - **Kết quả** nằm trong `dist/`: thư mục `Stydis` (mở `Stydis.exe`), và tệp `.zip` của thư mục đó kèm mã SHA-256. Phải giữ nguyên cả thư mục, `Stydis.exe` không chạy một mình được.
 - **Tài khoản và cài đặt** của bản đóng gói nằm trong `%LOCALAPPDATA%\UwU-Stydis`. Thay thư mục chương trình bằng bản mới thì chúng vẫn còn. Bản chạy từ mã nguồn dùng thư mục dự án, nên hai bản không dùng chung tài khoản đã lưu.
-- **Mã nguồn**: gói có `LICENSE.txt` (GPLv3), giấy phép của các thành phần, và đường dẫn tới đúng commit đã đóng gói. Vì vậy script chỉ chạy khi mọi thay đổi đã được commit. Dùng `--test` để đóng gói thử cho riêng bạn.
+- **Mã nguồn**: gói có `LICENSE.txt` (GPLv3), giấy phép của các thành phần, và đường dẫn tới đúng commit đã đóng gói. Vì vậy script chỉ chạy khi mọi thay đổi đã được commit và đẩy lên GitHub. Bản phát hành cho người khác phải được đóng gói từ nhánh `main`. Dùng `--test` để đóng gói thử cho riêng bạn.
 - Script tự dừng nếu gói thiếu module của Stydis, hoặc có `settings.json`, tên người dùng Windows hay đường dẫn thư mục cá nhân của người đóng gói.
 - `Stydis.exe` chưa có chữ ký số nên Windows có thể hiện cảnh báo **Windows protected your PC** ở lần mở đầu tiên.
 - `Stydis.exe.config` cần cho bản tải từ Internet: thiếu tệp này, Windows chặn thư viện của cửa sổ.

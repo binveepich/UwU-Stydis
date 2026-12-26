@@ -1,8 +1,8 @@
 """Build the Windows app:  python pack/build.py [--out FOLDER] [--test]
 
 Makes FOLDER/Stydis/Stydis.exe with everything it needs, and FOLDER/Stydis-<version>-<commit>.zip with its .sha256.
-Needs requirements-build.txt. A build that is given to others must come from a commit, because it links to its source:
---test allows changed files and says so in the package.
+Needs requirements-build.txt. A build that is given to others must come from a pushed commit, because it links to its source:
+--test allows anything else and says so in the package.
 """
 import argparse
 import getpass
@@ -49,10 +49,15 @@ def git(*args):
 
 
 def find_commit():
-    """The commit of these files, or None when they are changed or not in a clone."""
-    if git("rev-parse", "--show-prefix") != "" or git("status", "--porcelain") != "":
+    """The commit of these files. None when they are changed, not in a clone, or the commit is not published."""
+    if git("rev-parse", "--show-prefix") != "" or git("status", "--porcelain", "--untracked-files=all") != "":
         return None
-    return git("rev-parse", "HEAD")
+    # git status is silent about ignored files, but these would be packed as well
+    others = git("ls-files", "--others", "--", *SOURCE_FOLDERS)
+    if others is None or any(name.startswith("web/") and "__pycache__" not in name or name.endswith(".py")
+                             for name in others.splitlines()):
+        return None
+    return git("rev-parse", "HEAD") if git("branch", "--remotes", "--contains", "HEAD") else None
 
 
 def own_modules():
@@ -104,19 +109,26 @@ def shipped_packages():
 
 def copy_licenses(target):
     os.makedirs(target)
-    lines = ["Components in this package. Their license files are in this folder; where a component ships none, its page has it.", ""]
+    lines = ["Components in this package. Their license files are in this folder.", ""]
+    shutil.copytree(os.path.join(HERE, "licenses"), target, dirs_exist_ok=True)     # what the packages do not bring along
+    without = []
     for package in shipped_packages() + [importlib.metadata.distribution("pyinstaller")]:
         meta = package.metadata
         kind = meta.get("License-Expression") or (meta.get("License") or "").strip().split("\n")[0]
-        kind = kind or "; ".join(c.split(" :: ")[-1] for c in meta.get_all("Classifier", []) if c.startswith("License"))
+        kind = {"proxy_tools": "BSD-2-Clause"}.get(package.name) or kind or "; ".join(c.split(" :: ")[-1] for c in meta.get_all("Classifier", []) if c.startswith("License"))
         lines.append("%s %s | %s | https://pypi.org/project/%s/" % (package.name, package.version, kind or "see its page", package.name))
         for file in package.files or []:
             if re.match(r"(licen[sc]e|copying|notice|authors)", file.name, re.I) and ".dist-info" in str(file):
                 shutil.copyfile(package.locate_file(file), os.path.join(target, "%s-%s" % (package.name, file.name)))
+        if not any(re.match(re.escape(package.name) + r"-(licen[sc]e|copying)", name, re.I) for name in os.listdir(target)):
+            without.append(package.name)
+    if without:
+        sys.exit("STOPPED, no license text (add it to pack/licenses): " + ", ".join(without))
     shutil.copyfile(os.path.join(sys.base_prefix, "LICENSE.txt"), os.path.join(target, "Python-LICENSE.txt"))
     lines += ["Python %s | PSF-2.0 | https://www.python.org/" % sys.version.split()[0],
+              "OpenSSL, expat, libffi, zlib, libmpdec and others inside Python | see Python-bundled-software.txt",
               "Microsoft WebView2 SDK | BSD-3-Clause | " + WEBVIEW2,
-              "discum 1.4.1 (changed for Stydis) | https://pypi.org/project/discum/",
+              "discum 1.4.1 (changed for Stydis) | MIT | https://pypi.org/project/discum/",
               "Lucide icons, Be Vietnam Pro font | see _internal/web/static"]
     with open(os.path.join(target, "COMPONENTS.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -145,8 +157,8 @@ def private_content(app, terms=None):
     """What must never be in the package: files of a user, and the name or home folder of the person who builds."""
     if terms is None:
         terms = {os.path.expanduser("~"), getpass.getuser(), git("config", "user.email") or ""}
-    terms = [t.lower().encode(c) for t in terms if len(t) > 3 for c in ("utf-8", "utf-16-le")]
-    terms += [t.replace(b"\\", b"/") for t in terms] + [t.replace(b"\\", b"\\\\") for t in terms]
+    texts = {form for t in terms if len(t) > 3 for form in (t, t.replace("\\", "/"), t.replace("\\", "\\\\"))}
+    terms = [text.encode(c).lower() for text in texts for c in ("utf-8", "utf-16-le")]      # as the data: ASCII letters only
     found = []
     for name, data in contents(app):
         if os.path.basename(name).lower() in PRIVATE_FILES or any(t in data.lower() for t in terms):
@@ -176,7 +188,8 @@ def main():
         sys.exit("The app can only be built on Windows.")
     commit = find_commit()
     if commit is None and not args.test:
-        sys.exit("Commit all files first: the package links to its source code. Use --test for a build of your own.")
+        sys.exit("Commit and push all files first, and remove other files from the source folders: the package links to "
+                 "its source code. Use --test for a build of your own.")
 
     out = os.path.abspath(args.out)
     app, work = os.path.join(out, "Stydis"), os.path.join(out, "work")

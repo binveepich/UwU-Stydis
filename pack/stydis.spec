@@ -9,7 +9,7 @@ from build import own_modules  # noqa: E402
 analysis = Analysis(
     [os.path.join(ROOT, "app.py")],
     pathex=[ROOT],                                  # the discum/ of this project, never an installed one
-    # Every shipped file is named here: nothing of the person who builds (settings.json, data/, logs/) can slip in.
+    # Only these: never the whole data/ folder, which holds files of the user. build.py checks for stray files.
     datas=[
         (os.path.join(ROOT, "data", "quotes.txt"), "data"),
         (os.path.join(ROOT, "web", "templates"), os.path.join("web", "templates")),

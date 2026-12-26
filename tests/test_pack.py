@@ -52,14 +52,32 @@ def test_the_zip_has_one_folder_and_a_matching_checksum(workdir):
         assert f.read() == digest + "  s.zip\n"
 
 
-@pytest.mark.parametrize("answers, commit", [
-    ({"rev-parse --show-prefix": "", "status --porcelain": "", "rev-parse HEAD": "abc"}, "abc"),
-    ({"rev-parse --show-prefix": "", "status --porcelain": " M app.py", "rev-parse HEAD": "abc"}, None),
-    ({"rev-parse --show-prefix": "sub/", "status --porcelain": "", "rev-parse HEAD": "abc"}, None),
-    ({}, None)])
-def test_only_committed_files_have_a_source_link(monkeypatch, answers, commit):
-    monkeypatch.setattr(build, "git", lambda *args: answers.get(" ".join(args)))
+CLEAN = {"rev-parse": "", "status": "", "ls-files": "data/state.json\ncore/__pycache__/bot.cpython-313.pyc", "branch": "origin/main"}
+
+
+@pytest.mark.parametrize("change, commit", [
+    ({}, "abc"), ({"status": " M app.py"}, None), ({"rev-parse": "sub/"}, None), ({"branch": ""}, None),
+    ({"ls-files": "web/static/my.key"}, None), ({"ls-files": "core/local.py"}, None), ({"ls-files": None}, None)])
+def test_only_published_files_have_a_source_link(monkeypatch, change, commit):
+    answers = {**CLEAN, **change}
+    monkeypatch.setattr(build, "git", lambda *args: "abc" if args == ("rev-parse", "HEAD") else answers[args[0]])
     assert build.find_commit() == commit
+
+
+def test_accented_capitals_are_found(monkeypatch):
+    home = "C:\\homes\\Đặng Ánh"
+    monkeypatch.setattr(build, "contents", lambda app: [("a", home.encode()), ("b", home.encode("utf-16-le")), ("c", b"x")])
+    assert build.private_content("app", {home}) == ["a", "b"]
+
+
+def test_a_component_without_a_license_text_stops_the_build(monkeypatch, workdir):
+    meta = {"License": "MIT"}
+    package = types.SimpleNamespace(name="nolicense", version="1", files=[], metadata=types.SimpleNamespace(
+        get=meta.get, get_all=lambda key, default: default))
+    monkeypatch.setattr(build, "shipped_packages", lambda: [])
+    monkeypatch.setattr(build.importlib.metadata, "distribution", lambda name: package)
+    with pytest.raises(SystemExit, match="nolicense"):
+        build.copy_licenses(os.path.join(workdir, "licenses"))
 
 
 def test_the_net_libraries_of_a_downloaded_zip_may_load():
