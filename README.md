@@ -88,6 +88,8 @@ Sau bước 1️⃣ ở trên, chạy:
 .\.venv\Scripts\python.exe app.py
 ```
 
+Muốn có một thư mục với `Stydis.exe`, chạy được trên máy Windows không cài Python, hãy xem [cách đóng gói](SETTINGS_GUIDE.md#25-đóng-gói-thành-stydisexe).
+
 Stydis chỉ chạy một tài khoản. Token được mã hóa cho riêng người dùng Windows của bạn. Khi OwO yêu cầu xác minh, bot tạm dừng, cửa sổ hiện lên kèm âm thanh để bạn tự giải captcha. Chi tiết ở [mục 24 của hướng dẫn](SETTINGS_GUIDE.md).
 
 ## 🎨 Khám phá giao diện
@@ -183,6 +185,7 @@ Preview đưa dữ liệu giả thẳng vào dashboard. Ứng dụng chính ch�
 | [app.py](app.py), [desktop/](desktop) | Ứng dụng Windows: cửa sổ, tài khoản và tiến trình bot |
 | [core/](core) | [Scheduler](core/scheduler.py), [hàng đợi](core/transport.py), [đọc phản hồi](core/replies.py) và nhật ký |
 | [modules/](modules) | Từng tác vụ như Hunt, Pray, Gems |
+| [pack/](pack) | Đóng gói ứng dụng thành `Stydis.exe` |
 | [data/config.py](data/config.py) | Mô tả và kiểm tra cấu hình |
 | [web/](web) | [Máy chủ](web/server.py), [trạng thái](web/bot_state.py) và giao diện |
 | [tests/](tests) | Kiểm thử bằng dữ liệu giả |

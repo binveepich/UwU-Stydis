@@ -432,6 +432,25 @@ Cửa sổ riêng để dùng Stydis mà không cần trình duyệt hay sửa `
 - **Dữ liệu**: cùng chỗ với `main.py` (mục 19), thêm `data/app.json` (đã đọc lưu ý lần đầu) và `webview/` (bộ nhớ của cửa sổ, ví dụ màu nền đã chọn).
 - Ứng dụng không mở dashboard ở cổng 7270, trừ khi bạn bật LAN trong `settings.json`. Trang Tài khoản không bao giờ có trên dashboard.
 
+## 25. Đóng gói thành `Stydis.exe`
+
+Cần Windows, Python 3.13 và mã nguồn. Người dùng bản đóng gói thì không cần Python.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+```
+
+```powershell
+.\.venv\Scripts\python.exe pack/build.py
+```
+
+- **Kết quả** nằm trong `dist/`: thư mục `Stydis` (mở `Stydis.exe`), và tệp `.zip` của thư mục đó kèm mã SHA-256. Phải giữ nguyên cả thư mục, `Stydis.exe` không chạy một mình được.
+- **Tài khoản và cài đặt** của bản đóng gói nằm trong `%LOCALAPPDATA%\UwU-Stydis`. Thay thư mục chương trình bằng bản mới thì chúng vẫn còn. Bản chạy từ mã nguồn dùng thư mục dự án, nên hai bản không dùng chung tài khoản đã lưu.
+- **Mã nguồn**: gói có `LICENSE.txt` (GPLv3), giấy phép của các thành phần, và đường dẫn tới đúng commit đã đóng gói. Vì vậy script chỉ chạy khi mọi thay đổi đã được commit. Dùng `--test` để đóng gói thử cho riêng bạn.
+- Script tự dừng nếu gói thiếu module của Stydis, hoặc có `settings.json`, tên người dùng Windows hay đường dẫn thư mục cá nhân của người đóng gói.
+- `Stydis.exe` chưa có chữ ký số nên Windows có thể hiện cảnh báo **Windows protected your PC** ở lần mở đầu tiên.
+- `Stydis.exe.config` cần cho bản tải từ Internet: thiếu tệp này, Windows chặn thư viện của cửa sổ.
+
 ---
 
 **Các thông số nội bộ (timing, retry, block) đã được cố định trong code và không cần chỉnh trong settings nữa.** Giá trị và nơi đặt xem mục 15 (danh sách key đã bỏ) và chú thích đầu mỗi file module.
