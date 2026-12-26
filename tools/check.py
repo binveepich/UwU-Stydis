@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FOLDERS = ("core", "data", "web", "modules", "utils", "desktop", "main.py", "app.py")
+FOLDERS = ("core", "data", "web", "modules", "utils", "desktop", "pack", "main.py", "app.py")
 
 
 def run(args):

@@ -82,10 +82,15 @@ def call_for_help(window):
 
 def watch_first_page(window):
     """WebView2 can fail to start, for example while another program holds its files: that leaves an empty window."""
-    if not window.events.loaded.wait(PAGE_WAIT) and not window.events.closed.is_set():
-        message("Stydis chưa hiện được giao diện. Hãy đóng cửa sổ, đợi vài giây rồi mở lại.\n\n"
-                "Nếu vẫn bị, hãy khởi động lại máy.")
-        window.destroy()
+    deadline = time.monotonic() + PAGE_WAIT
+    while not window.events.loaded.wait(0.2):
+        if window.events.closed.is_set():
+            return                      # closed before the page came: the program must not stay for this
+        if time.monotonic() >= deadline:
+            message("Stydis chưa hiện được giao diện. Hãy đóng cửa sổ, đợi vài giây rồi mở lại.\n\n"
+                    "Nếu vẫn bị, hãy khởi động lại máy.")
+            window.destroy()
+            return
 
 
 def run():
