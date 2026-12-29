@@ -46,12 +46,14 @@ from core.banner import (print_banner, print_info_block, print_exit_summary, col
 from core.bot import OwOBot
 from core.scheduler import Scheduler
 from core.events import EventHandler
-from core.autostop import AutoStop
+from core.autostop import AutoStop, hard_exit
+from core import app_link
 from core import webhook as _webhook   # p12: start / stop / error events
 
 from data.config import Config, ConfigError, SettingsEditor
 from data.state import StateStore
 from utils.constants import BotConstants
+from utils import paths, single_instance
 from web import bot_state          # p08: shared state of the dashboard (the Flask part is imported only when it is on)
 
 from modules import (
@@ -79,6 +81,9 @@ ui_system = cli("system")
 READY_WAIT_STEP = 60       # seconds between "still waiting for READY" errors
 STATUS_INTERVAL = 300      # seconds between status lines
 STATE_FLUSH_INTERVAL = 30
+STOP_WAIT = 5              # seconds main waits for a stop that runs on another thread
+APP_STOP_GRACE = 10        # seconds the bot has to end after a stop from the desktop app
+EXIT_ALREADY_RUNNING = 6
 
 
 def signal_handler(sig, frame):
@@ -98,6 +103,40 @@ def signal_handler(sig, frame):
 signal(SIGINT, signal_handler)
 
 
+def stop_from_app():
+    """The desktop app asked for a stop, or was closed (core/app_link.py). Runs on the app-link thread."""
+    if bot_instance is None:
+        hard_exit(0)            # still reading the settings or checking the token: nothing to clean up
+    bot_instance.request_stop("stopped from the app", 0)
+    time.sleep(APP_STOP_GRACE)  # main normally ends within a second or two, and this thread with it
+    log.warning("the process did not end within %d s after the stop, forcing exit", APP_STOP_GRACE)
+    hard_exit(0)
+
+
+def finish_stop(bot):
+    """autoStop and the app stop the bot from a daemon thread, which dies with main: let it save the state first."""
+    if bot.stop_reason and not bot.stop_finished.wait(STOP_WAIT):
+        log.warning("the bot did not finish stopping within %d s", STOP_WAIT)
+
+
+def resume_from_app():
+    if bot_instance is not None:
+        bot_instance.resume_after_no_reply()
+
+
+def captcha_solved_from_app():
+    if bot_instance is not None:
+        bot_instance.resume_after_captcha()
+
+
+def launch_app_server(cfg):
+    """The app's own way in, on a random local port and with a key only the app gets."""
+    from web.server import start_app_server
+    server, key = start_app_server(SettingsEditor(cfg))
+    app_link.send(port=server.port, key=key)
+    return server
+
+
 def flash_window():
     """Make the console window blink in the task bar (used for a fatal error)."""
     try:
@@ -114,6 +153,8 @@ def parse_args(argv=None):
                          help="stop the bot after this many seconds (overrides auto_stop_seconds)")
     runtime.add_argument("--max-runtime", type=float, metavar="MINUTES",
                          help="legacy alias accepting minutes")
+    p.add_argument("--worker", action="store_true",
+                   help="used by the desktop app: take commands from standard input, and stop when it closes")
     args = p.parse_args(argv)
     if args.max_runtime is not None:
         args.max_runtime_seconds = 60 * args.max_runtime
@@ -317,6 +358,15 @@ def main(argv=None):
     args = parse_args(argv)
     _max_runtime_arg = args.max_runtime_seconds
     t_main = time.time()
+    try:
+        # one account, one bot; before the log is set up, so the running bot's logs/latest.txt is left alone
+        instance_lock = single_instance.acquire()      # held until main() ends
+    except single_instance.AlreadyRunning:
+        sys.stderr.write("\n[ERROR] Stydis is already running. Only one account can run: stop the other one first.\n\n")
+        sys.exit(EXIT_ALREADY_RUNNING)
+    except OSError as exc:
+        sys.stderr.write("\n[ERROR] Cannot check whether Stydis is already running (%s).\n\n" % exc)
+        sys.exit(1)
     if sys.stdout.isatty():
         system('cls' if name == 'nt' else 'clear')
     print_banner(peek_cli_color())     # p06: the first thing the user sees (before logging and config)
@@ -324,10 +374,14 @@ def main(argv=None):
 
     log.info("starting | v%s | python %s | pid %s", BotConstants.VERSION, sys.version.split()[0], os.getpid())
     log.info("log file: %s", os.path.basename(current_log_file() or "(none)"))      # p08: one file per run
+    if args.worker:
+        app_link.start(sys.stdin.fileno(), stop_from_app,
+                       {"resume": resume_from_app, "captcha_solved": captcha_solved_from_app})
 
     try:
-        os.chdir(BASE_DIR)  # settings.json and logs/ are relative to the project
-        config = Config()
+        os.makedirs(paths.DATA_DIR, exist_ok=True)
+        os.chdir(paths.DATA_DIR)  # relative paths in settings.json (the LAN certificate) start here
+        config = Config(paths.SETTINGS_FILE)
     except ConfigError as exc:
         log.error("%s", exc)
         sys.exit(5)
@@ -336,6 +390,7 @@ def main(argv=None):
         sys.exit(1)
 
     register_secrets_from_config(config)
+    app_server = launch_app_server(config) if args.worker else None
     _webhook.configure(config)      # p12: the URL is read live from settings.json; it is registered as a secret
     removed = apply_log_retention(config.log_max_files)       # p08: keep log.max_files run logs (0 = all)
     if removed:
@@ -365,7 +420,8 @@ def main(argv=None):
     log.info("bot instance created in %.1f s", time.time() - t0)
     print_info_block(config, config.cli_color, bot=bot_instance, max_runtime=args.max_runtime_seconds)
     bot_state.set_run_info(config, bot_instance, args.max_runtime_seconds, started_at=bot_instance.start_time)    # p08
-    launch_dashboard(config)                                                                              # p08
+    if not args.worker or config.get("dashboard.lan_enabled") is True:     # the app has its own window; LAN is for the phone
+        launch_dashboard(config)                                                                          # p08
     config.on_reload(lambda cfg: apply_hot_settings(bot_instance, cfg))   # p13: saved settings reach the running bot
 
     bot_instance.scheduler = Scheduler(bot_instance)
@@ -380,6 +436,8 @@ def main(argv=None):
         if runtime_seconds:
             bot_state.update_many(autostop_seconds=runtime_seconds, autostop_deadline=t_gateway + runtime_seconds)
             autostop = AutoStop(runtime_seconds, lambda reason: bot_instance.request_stop(reason, 0)).start()
+        if bot_instance.stop_reason:          # stopped from the app while starting
+            sys.exit(bot_instance.exit_code)
         bot_instance.start_gateway_thread()   # gateway first; the scheduler waits for READY
         log.info("gateway started, waiting for READY...")
 
@@ -424,10 +482,12 @@ def main(argv=None):
         bot_instance.stop()
         sys.exit(1)
     finally:
+        finish_stop(bot_instance)
         if autostop is not None and not autostop.fired.is_set():
             autostop.cancel()
-        if dashboard is not None:
-            dashboard.shutdown()
+        for server in (dashboard, app_server):
+            if server is not None:
+                server.shutdown()
 
 
 if __name__ == "__main__":

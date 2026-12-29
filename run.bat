@@ -28,6 +28,11 @@ if %EXIT_CODE%==4 (
     echo ERROR: Missing packages. Run: python -m pip install -r requirements.txt
     goto end
 )
+if %EXIT_CODE%==6 (
+    echo.
+    echo ERROR: Stydis is already running. Only one account can run at a time.
+    goto end
+)
 
 echo.
 echo Bot exited with code %EXIT_CODE%.

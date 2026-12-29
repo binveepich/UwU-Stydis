@@ -1,0 +1,25 @@
+<!-- ================= TÀI KHOẢN (Windows app only) ================= -->
+    <section id="view-account" class="view" role="tabpanel" aria-labelledby="tab-btn-account" hidden>
+      <div class="view-head"><h1>Tài khoản</h1></div>
+      <form id="account-form" class="card account-card" autocomplete="off">
+        <p id="account-locked" class="account-locked" hidden>Bot đang chạy. Hãy bấm Dừng ở trang Chạy trước khi đổi tài khoản.</p>
+        <fieldset id="account-fields">
+          <div class="account-field">
+            <label for="account-token">Token Discord</label>
+            <input type="password" id="account-token" class="field" autocomplete="off" spellcheck="false" aria-describedby="account-token-help">
+            <p id="account-token-help" class="soft">Token giống như chìa khóa nhà: ai có nó thì vào được tài khoản của bạn, nên đừng gửi cho ai. Stydis mã hóa token, chỉ người dùng Windows này mở được.</p>
+          </div>
+          <div class="account-field">
+            <label for="account-channel">ID kênh chơi OwO</label>
+            <input type="text" id="account-channel" class="field" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="account-channel-help">
+            <p id="account-channel-help" class="soft">Trong Discord, vào Cài đặt, mục Nâng cao, bật Chế độ nhà phát triển. Sau đó bấm chuột phải vào kênh rồi chọn Sao chép ID kênh.</p>
+          </div>
+          <p id="account-result" class="account-result" role="status" hidden></p>
+          <div class="account-actions">
+            <button type="submit" id="btn-account-save" class="btn btn-primary">Lưu tài khoản</button>
+            <button type="button" id="btn-account-check" class="btn">{{ icon("shield-check") }}Kiểm tra token</button>
+            <button type="button" id="btn-account-remove" class="btn btn-quiet" hidden>Xóa tài khoản</button>
+          </div>
+        </fieldset>
+      </form>
+    </section>

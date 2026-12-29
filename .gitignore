@@ -16,6 +16,9 @@ data/state.json
 data/state.json.*
 data/dm_channels.json
 data/captcha_result.json
+data/app.json
+webview/
+dist/
 logs/
 
 # Editor and OS

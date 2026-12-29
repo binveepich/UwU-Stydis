@@ -24,13 +24,13 @@ import time
 import requests
 
 from core.log import get_logger, register_secret, redact
+from utils.paths import data_path
 from web.bot_state import format_delta
 
 log = get_logger("webhook")
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RESULT_PATH = os.path.join(BASE_DIR, "data", "captcha_result.json")
-CAPTCHA_JSON = os.path.join(BASE_DIR, "config", "captcha.json")
+RESULT_PATH = data_path("data", "captcha_result.json")
+CAPTCHA_JSON = data_path("config", "captcha.json")
 TIMEOUT = 10                 # p05b: captcha notifications (synchronous, on the captcha thread)
 POST_TIMEOUT = 5             # p12: every other event (the webhook thread)
 RATE_SECONDS = 5.0           # p12: at most one accepted webhook per this many seconds
@@ -155,7 +155,7 @@ def resolve_url(config=None, captcha_json_path=None):
 def build_embed(event, data):
     name = (data or {}).get("account") or "?"
     if event == "captcha_detected":
-        return {"title": "⚠️ Captcha detected", "description": "Account: %s, solving..." % name, "color": ORANGE}
+        return {"title": "⚠️ Captcha detected", "description": "Account: %s. The bot is paused until you solve it." % name, "color": ORANGE}
     if event == "captcha_resolved":
         took = (data or {}).get("time_seconds")
         took_text = "%d" % round(took) if isinstance(took, (int, float)) else "?"

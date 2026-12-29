@@ -289,6 +289,7 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 ## 16. Tham số dòng lệnh
 
 - `python main.py --max-runtime-seconds 1800` : tự dừng sau 1800 giây (thắng `auto_stop_seconds`). Bot ghi `autoStop: reached 1800 s, stopping`, dừng scheduler, sender và gateway rồi thoát với mã 0 trong vòng 10 giây (nếu chưa thoát được thì bị buộc thoát).
+- `python main.py --worker` : dành cho ứng dụng desktop. Bot nhận lệnh `stop` / `resume` qua đầu vào chuẩn và tự dừng khi đầu vào đóng. Khi chạy tay, bạn không cần tham số này.
 
 ## 17. Bot chờ câu trả lời của OwO (cổng trả lời)
 
@@ -297,13 +298,16 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 - Sau khi hết thời gian chờ, bot đọc lịch sử kênh **một lần** (một yêu cầu HTTP) để bắt trường hợp gateway làm mất tin trả lời. Vì vậy tổng thời gian có thể lớn hơn `reply_timeout_seconds` đúng bằng thời gian của yêu cầu đó.
 - Trả lời đến muộn của một lệnh đã hết giờ không bao giờ được dùng làm trả lời cho lệnh sau; log mức DEBUG `send late reply for hunt (already timed out)`. Bot nhận ra trả lời muộn nhờ tin trả lời có tham chiếu tới tin của bot. Tin trả lời muộn **không** có tham chiếu không bị loại: nếu nó đến sau khi lệnh kế tiếp đã gửi thì có thể bị nhận nhầm là trả lời của lệnh đó.
 - Đủ 3 lệnh liên tiếp không trả lời (hết giờ) thì bot dừng gửi, báo lỗi và chờ bạn nhấn **Enter** trong console. Khi chạy lại bot không gửi ngay; các task khởi động lại lần lượt. Thời gian chờ 20–40 giây, số lệnh 3 và 0 phút tự chạy lại vẫn là hằng số trong `core/transport.py`; chỉ thời gian chờ trả lời là key.
+- Hai câu của OwO không kèm tên ai: `Your inventory is empty` và thẻ yêu cầu chấp nhận luật. Bot chỉ coi là của mình khi câu đó đến trong 5 giây sau lệnh của bot (câu túi trống chỉ tính cho `owo inv`), và ưu tiên câu có tên bạn nếu có. Trong kênh nhiều người chơi vẫn có khả năng nhỏ nhận nhầm.
+- OwO yêu cầu chấp nhận luật: bot dừng ngay và chờ bạn. Mở kênh trong Discord, đọc luật, tự nhấn `I accept the OwO Bot Rules` nếu đồng ý, rồi nhấn **Enter** trong console. Bot không bao giờ tự nhấn nút này.
+- Chưa có đội battle: chỉ battle tạm nghỉ và thử lại sau 15 phút, hunt vẫn chạy. Tạo đội bằng `owo team add {animal}`; chạy lại bot thì battle được thử ngay.
 - Dòng trạng thái 5 phút có `replies 118/120` (số trả lời khớp / số lệnh cần trả lời) và `cowoncy ?` (chỉ hiện số khi một câu trả lời của OwO cho biết số dư).
 - File `data/quotes.txt`: mỗi dòng một câu ngắn dùng cho chat exp. Sửa tự do; thiếu file thì chat exp bị bỏ qua và có một cảnh báo.
 
 ## 18. Kênh DM với bot OwO (không còn là key trong `settings.json`)
 
-- `owo_dm_channel` đã bỏ. Bot tự tìm kênh DM với bot OwO theo thứ tự: (1) `data/dm_channels.json`, mục của tài khoản này (đọc trước khi READY); (2) READY: giá trị từ READY luôn thắng và được ghi lại vào file; (3) `954287617363546142` chỉ dùng khi chưa biết gì.
-- Log khi khởi động: `DM channel: <id> (cached)`, `DM channel: 954287617363546142 (default, waiting for READY)`; khi READY đưa giá trị: `DM channel: <id> (READY)`.
+- `owo_dm_channel` đã bỏ. Bot tự tìm kênh DM với bot OwO theo thứ tự: (1) `data/dm_channels.json`, mục của tài khoản này (đọc trước khi READY); (2) READY: giá trị từ READY luôn thắng và được ghi lại vào file. Khi chưa biết kênh DM, bot chỉ theo dõi kênh farm cho đến khi Discord gửi thông tin kênh.
+- Log khi khởi động: `DM channel: <id> (cached)`, `DM channel: unknown (waiting for READY)`; khi READY đưa giá trị: `DM channel: <id> (READY)`.
 - `data/dm_channels.json` có dạng `{"<ID tài khoản>": "<ID kênh DM>"}`; không cần sửa tay.
 
 ## 19. Chạy bằng `run.bat` và mã thoát
@@ -316,10 +320,17 @@ Bản này đổi tên các key viết tắt (`gm`, `wm`, `sm`, `pm`, `em`) thà
 | `2` | token không hợp lệ | báo lỗi, thoát |
 | `3` | không tìm thấy kênh | báo lỗi, thoát |
 | `4` | thiếu gói Python | báo lỗi, thoát |
+| `6` | Stydis đang chạy ở cửa sổ khác | báo lỗi, thoát |
 | khác (ví dụ `1`) | bot lỗi bất ngờ | chờ một phím rồi chạy lại |
 
 - Mỗi lần `run.bat` chạy `python main.py` (kể cả chạy lại sau lỗi) là một lần chạy mới nên có file log mới (mục 12).
-- Cảnh báo xác minh: phiên tạm dừng để người vận hành kiểm tra.
+- Cảnh báo xác minh: phiên tạm dừng để bạn tự giải captcha. Khi OwO nhắn DM xác nhận bạn đã xác minh, bot tự chạy tiếp, các việc bắt đầu lại lần lượt. Stydis không tự giải captcha.
+- **Stydis chỉ chạy một tài khoản.** Khi một bot đang chạy, bot thứ hai không khởi động (mã thoát 6), kể cả khi chạy từ một bản sao ở thư mục khác. Giới hạn này tính theo từng người dùng Windows. Preview không bị giới hạn này.
+
+### Nơi lưu dữ liệu
+
+- `settings.json`, `data/`, `logs/` và `config/` nằm trong thư mục dự án. Muốn để chỗ khác, đặt biến môi trường `STYDIS_DATA_DIR` thành thư mục bạn chọn. Đường dẫn tương đối trong `settings.json` (chứng chỉ LAN) được tính từ thư mục đó.
+- File khóa `bot.lock` nằm trong `%LOCALAPPDATA%\UwU-Stydis` (Linux: `~/.local/share/UwU-Stydis`). Không cần xóa tay: khóa tự nhả khi bot dừng, kể cả khi bot bị tắt đột ngột.
 
 ## 20. Discum đã vá (`discum/`)
 
@@ -376,6 +387,7 @@ Mở dashboard (`http://127.0.0.1:7270` hoặc địa chỉ HTTPS đã cấu hì
 
 - **Lưu**: trang không tự lưu. Sửa xong bấm **Lưu lại**. Ô nào sai (ngoài khoảng, sai kiểu) được báo ngay dưới ô đó và không có gì được ghi.
 - **Khôi phục mặc định**: nút **Về mặc định** của mục điền sẵn giá trị mặc định. Bấm **Lưu lại** thì mới áp dụng.
+- **Hiệu ứng chuyển động** (nhóm **Giao diện**): chọn **Tự động**, **Đầy đủ** hoặc **Nhẹ**. Lựa chọn này chỉ lưu trong trình duyệt đang dùng, không ghi vào `settings.json` và có hiệu lực ngay.
 - **Ghi file**: mỗi lần lưu, bot ghi `settings.json` (thụt lề 4, giữ nguyên chữ có dấu), rồi nạp lại cấu hình. Từ p19 không còn file sao lưu `.bakN`. Mỗi key đổi có một dòng log `sys config changed via dashboard: <key> = <giá trị>`.
 - **API**: `GET /api/settings` trả danh sách mục, mỗi key kèm kiểu, mặc định, mô tả, giá trị hiện tại. `POST /api/settings` nhận một đối tượng `{"key": giá trị, ...}`. POST có kiểm tra: một giá trị sai thì không ghi gì và trả 400 với danh sách lỗi.
 
@@ -399,6 +411,45 @@ Mở dashboard (`http://127.0.0.1:7270` hoặc địa chỉ HTTPS đã cấu hì
 **Bảo mật.** Mặc định dashboard lắng nghe trên `127.0.0.1`. Chế độ LAN yêu cầu HTTPS và đăng nhập.
 
 **Danh sách đầy đủ** (`CONFIG_SCHEMA` trong `data/config.py`): General (6), Sleep (3), Deep Sleep (4), Gems (4), Weapons (2), Pray (1), Sell (2), Chat Experience (4), Boss (2), Dashboard (3), Log (1), CLI (2), Webhook (8). Giới hạn số và danh sách chọn nằm trong cùng schema; trang và API dùng chung một bộ kiểm tra.
+
+## 24. Ứng dụng Windows (`app.py`)
+
+Cửa sổ riêng để dùng Stydis mà không cần trình duyệt hay sửa `settings.json`. Cần Windows và Microsoft Edge WebView2 (Windows 11 có sẵn).
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-app.txt
+```
+
+```powershell
+.\.venv\Scripts\python.exe app.py
+```
+
+- **Chạy**: nút **Chạy** / **Dừng**, số liệu và nhật ký. Đóng cửa sổ thì bot cũng dừng. Bot lỗi thì lý do hiện ngay dưới nút.
+- **Tài khoản**: nhập, đổi hoặc xóa token và ID kênh khi bot đang dừng. Chỉ có một tài khoản. **Kiểm tra token** hỏi Discord xem token còn dùng được không.
+- **Cài đặt**: các mục như ở mục 23, trừ Dashboard và CLI. Khi bot đang dừng, thay đổi được ghi vào `settings.json` cho lần chạy sau.
+- **Captcha**: bot tạm dừng, cửa sổ hiện lên trước kèm âm thanh, biểu tượng trên thanh tác vụ nhấp nháy tới khi bạn mở cửa sổ. Bấm **Mở trang xác minh**, tự giải captcha trong trình duyệt. Bot chạy tiếp khi OwO xác nhận, hoặc khi bạn bấm **Tôi đã giải xong**.
+- **Token được mã hóa** bằng DPAPI của Windows và lưu trong `settings.json` dưới dạng `"dpapi:..."`. Chỉ người dùng Windows đã lưu mới đọc được, nên chép tệp sang máy khác thì phải nhập lại token. Token viết tay dạng thường vẫn dùng được với `main.py`, và được mã hóa khi bạn mở ứng dụng. Chương trình khác chạy bằng chính người dùng Windows đó vẫn có thể giải mã.
+- **Dữ liệu**: cùng chỗ với `main.py` (mục 19), thêm `data/app.json` (đã đọc lưu ý lần đầu) và `webview/` (bộ nhớ của cửa sổ, ví dụ màu nền đã chọn).
+- Ứng dụng không mở dashboard ở cổng 7270, trừ khi bạn bật LAN trong `settings.json`. Trang Tài khoản không bao giờ có trên dashboard.
+
+## 25. Đóng gói thành `Stydis.exe`
+
+Cần Windows, Python 3.13 và mã nguồn. Người dùng bản đóng gói thì không cần Python.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+```
+
+```powershell
+.\.venv\Scripts\python.exe pack/build.py
+```
+
+- **Kết quả** nằm trong `dist/`: thư mục `Stydis` (mở `Stydis.exe`), và tệp `.zip` của thư mục đó kèm mã SHA-256. Phải giữ nguyên cả thư mục, `Stydis.exe` không chạy một mình được.
+- **Tài khoản và cài đặt** của bản đóng gói nằm trong `%LOCALAPPDATA%\UwU-Stydis`. Thay thư mục chương trình bằng bản mới thì chúng vẫn còn. Bản chạy từ mã nguồn dùng thư mục dự án, nên hai bản không dùng chung tài khoản đã lưu.
+- **Mã nguồn**: gói có `LICENSE.txt` (GPLv3), giấy phép của các thành phần, và đường dẫn tới đúng commit đã đóng gói. Vì vậy script chỉ chạy khi mọi thay đổi đã được commit và đẩy lên GitHub. Bản phát hành cho người khác phải được đóng gói từ nhánh `main`. Dùng `--test` để đóng gói thử cho riêng bạn.
+- Script tự dừng nếu gói thiếu module của Stydis, hoặc có `settings.json`, tên người dùng Windows hay đường dẫn thư mục cá nhân của người đóng gói.
+- `Stydis.exe` chưa có chữ ký số nên Windows có thể hiện cảnh báo **Windows protected your PC** ở lần mở đầu tiên.
+- `Stydis.exe.config` cần cho bản tải từ Internet: thiếu tệp này, Windows chặn thư viện của cửa sổ.
 
 ---
 

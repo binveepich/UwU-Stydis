@@ -95,7 +95,7 @@ class FakeReplies:
         self.calls = []                      # (message id, timeout) of every wait
         self.timed_out = None
 
-    def wait_own_reply(self, after_message_id, timeout, channel=None, fallback=True):
+    def wait_own_reply(self, after_message_id, timeout, channel=None, fallback=True, kind=None):
         self.calls.append((after_message_id, timeout))
         return self.answers.pop(0) if self.answers else None
 
@@ -322,7 +322,7 @@ def test_temporarily_unavailable_cooldown_command_does_not_retry_in_place(clock)
 
 def test_gap_and_reply_wait_run_concurrently_but_reply_gate_remains(clock):
     class DelayedReplies(FakeReplies):
-        def wait_own_reply(self, after_message_id, timeout, channel=None, fallback=True):
+        def wait_own_reply(self, after_message_id, timeout, channel=None, fallback=True, kind=None):
             clock.now += 8
             return {"how": "event"}
 

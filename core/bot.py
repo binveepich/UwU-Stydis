@@ -9,7 +9,9 @@ from core.startup import StartupGate
 from core.client_profile import PROFILE, DEFAULT_BUILD_NUMBER
 from core.transport import Sender, NO_REPLY_AUTO_RESUME_SECONDS, NO_REPLY_LIMIT, NO_REPLY_WAIT_SECONDS
 from core.channels import ChannelWatch, account_user_id
+from core import owo_parsers
 from core.replies import ReplyWaiter
+from core import app_link
 from core import webhook as _webhook   # p12
 from web import bot_state          # p08: the dashboard's shared state (no Flask in there)
 
@@ -61,6 +63,7 @@ class OwOBot:
         self._ready_event = self.gate.ready_event
         # Shared kill switch checked by the gateway and every sending path.
         self.stop_event = threading.Event()
+        self.stop_finished = threading.Event()   # stop() is done, the state is saved
         self.user = None  # {'id','username'} stored by the READY handler
         self.gateway_thread = None
         self.gateway_crashed = False
@@ -124,6 +127,8 @@ class OwOBot:
         self.captcha_cfg = None
         self.captcha_providers = []
         self.captcha_flag = None
+        self._captcha_since = None
+        self._captcha_lock = threading.Lock()
         self.farming_paused = False
         self._captcha_episode_in_progress = False
         self._owo_session_manager = None
@@ -141,16 +146,21 @@ class OwOBot:
     # ---- no-reply pause (p03) -----------------------------------------------------------
     def _on_no_reply(self, count):
         """`NO_REPLY_LIMIT` commands in a row got no reply from OwO: pause everything until the owner resumes."""
+        self._pause_for_owner("no_reply", "OwO did not answer %d commands in a row - paused. "
+                              "Check the channel in Discord, then press Enter to resume." % count)
+
+    def _pause_for_owner(self, why, message):
+        """Pause everything, say why, and wait for the owner to resume. `why` ("no_reply" / "rules") is for the app."""
         with self._no_reply_lock:
             if self._no_reply_paused or self.should_stop():
                 return
             self._no_reply_paused = True
             self.no_reply_pauses += 1
+        bot_state.update("owner_pause", why)
         self.sender.pause_rejecting("no_reply")
         if self.scheduler is not None:
             self.scheduler.pause("no_reply")
-        ui_system.err("OwO did not answer %d commands in a row - paused. "
-                      "Check the channel in Discord, then press Enter to resume." % count)
+        ui_system.err(message)
         try:
             sys.stdout.write("\a")
             sys.stdout.flush()
@@ -196,6 +206,7 @@ class OwOBot:
             if self.should_stop():
                 return False
             self._no_reply_paused = False
+        self._no_reply_resume.set()       # ends the thread of this pause when the resume came from the app
         self.sender.reset_unanswered()
         self.sender.resume("no_reply")
         if self.scheduler is not None:
@@ -239,6 +250,10 @@ class OwOBot:
             self._cowoncy_low_logged = False
 
     def _on_settled(self, ticket, result):
+        if result.reply is not None and owo_parsers.parse_rules_notice(result.reply):
+            # accepting rules is the owner's decision: the bot never presses that button
+            self._pause_for_owner("rules", "OwO wants you to accept its rules first - paused. Open the channel in Discord, read the "
+                                  "rules and press \"I accept the OwO Bot Rules\", then press Enter to resume.")
         bot_state.update("command_timing", {
             "kind": ticket.kind,
             "queue_seconds": round(result.queue_wait, 2),
@@ -404,18 +419,20 @@ class OwOBot:
         except Exception:
             _log.exception("sender.stop() failed")
 
-        try:
-            self.discord_bot.gateway.close()
-        except Exception:
-            _log.exception("gateway.close() failed")
-
+        # before the gateway: with a dead network its close waits for seconds, and main does not wait forever
         if self.state is not None:
             try:
                 self.state.save()
             except Exception:
                 _log.exception("state.save() failed")
 
+        try:
+            self.discord_bot.gateway.close()
+        except Exception:
+            _log.exception("gateway.close() failed")
+
         _log.info("Bot stopped | total commands=%s total texts=%s | status IDLE", self.total_commands, self.total_texts)
+        self.stop_finished.set()
 
     def has_captcha_resolver(self) -> bool:
         """True when the multi-provider captcha subsystem has at least one usable provider."""
@@ -477,13 +494,26 @@ class OwOBot:
         Returns True when the policy was applied by this call.
         """
         reason = str(reason or "failed")
-        if getattr(self, "captcha_flag", None) == reason:
-            return False
-        self.captcha_flag = reason
+        lock = getattr(self, "_captcha_lock", None)
+        if lock is not None:
+            lock.acquire()
         try:
-            self.pause("captcha_" + reason)
-        except Exception:
-            _log.exception("[captcha_episode] pause failed while applying the stop policy")
+            if getattr(self, "captcha_flag", None) == reason:
+                return False
+            self.captcha_flag = reason
+            self._captcha_since = time.monotonic()
+            if getattr(self, "events", None) is not None:
+                self.events.captcha_detected = True
+            try:
+                self.pause("captcha_" + reason)
+                sender = getattr(self, "sender", None)
+                if hasattr(sender, "pause_rejecting"):
+                    sender.pause_rejecting("captcha_" + reason)
+            except Exception:
+                _log.exception("[captcha_episode] pause failed while applying the stop policy")
+        finally:
+            if lock is not None:
+                lock.release()
         _log.error("[captcha_episode] stop policy applied (reason=%s): farming stays paused, "
                    "no automatic retry -- resolve it manually and resume", reason)
         return True
@@ -520,6 +550,26 @@ class OwOBot:
         except Exception:
             pass
 
+    def resume_after_captcha(self):
+        """The person solved the captcha: OwO confirmed it, or they said so in the app. Nothing is sent at once. False when
+        no captcha is waiting."""
+        with self._captcha_lock:
+            flag = self.captcha_flag
+            if flag is None or self.should_stop():
+                return False
+            self.captcha_flag = None
+            if self.events is not None:
+                self.events.captcha_detected = False      # the next warning counts as a new one
+            self.sender.reset_unanswered()
+            if self.scheduler is not None:
+                self.scheduler.restart_staggered()
+            self.resume("captcha_" + flag)
+            elapsed = time.monotonic() - self._captcha_since
+            app_link.send(captcha=False)
+        ui_system.info("captcha solved - the tasks restart one after the other")
+        threading.Thread(target=_webhook.notify_captcha, args=(self, "captcha_resolved", elapsed),
+                         name="captcha-webhook", daemon=True).start()
+        return True
     def is_captcha_mode(self) -> bool:
         return bool(self.events and (getattr(self.events, "_is_solving", False) or self.events.captcha_detected))
 

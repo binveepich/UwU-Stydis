@@ -17,6 +17,7 @@ REPLY_RETRY_WAIT = 4.0       # extra wait when the first reply is not the expect
 BATTLE_EDIT_WAIT = 3.0       # the battle embed is edited when the fight is over
 UNRECOGNISED_LOG_SECONDS = 300.0
 HUNT_COST_COWONCY = 5           # p11: estimated cost of one hunt (OwO: "spent 5 cowoncy" without gems); owo cash corrects it
+NO_TEAM_RETRY_SECONDS = 900      # OwO says there is no battle team: only battle waits this long; a restart tries at once
 LOW_COWONCY_PAUSE_SECONDS = 1800   # OwO says there is not enough cowoncy: hunt and battle pause this long (p09: was a setting)
 
 
@@ -77,6 +78,11 @@ class HuntModule:
         cli(kind).warn("OwO says slow down - next %s in %s" % (kind, fmt_dur(wait)))
         return wait
 
+    def _no_team(self):
+        ui_battle.warn("no battle team - battle paused, hunt goes on. In Discord send: owo team add {animal}. "
+                       "Next try in %s" % fmt_dur(NO_TEAM_RETRY_SECONDS))
+        return NO_TEAM_RETRY_SECONDS
+
     # ---- one run ---------------------------------------------------------------------------
     def run(self):
         bot = self.bot
@@ -121,7 +127,8 @@ class HuntModule:
         battle_text = self._text("battle")
         result2, reply2 = bot.replies.send_and_wait(
             bot.sender, battle_text, PRIORITY["battle"], battle_text, lambda m: P.parse_battle(m) is not None
-            or P.parse_cooldown(m) is not None or P.parse_low_cowoncy(m), REPLY_RETRY_WAIT, comp="battle",
+            or P.parse_cooldown(m) is not None or P.parse_low_cowoncy(m) or P.parse_no_battle_team(m),
+            REPLY_RETRY_WAIT, comp="battle",
             kind="battle", label=battle_text)
         if not result2.ok:
             return None
@@ -148,6 +155,8 @@ class HuntModule:
                 return self._cooldown_wait("battle", cd)
             if P.parse_low_cowoncy(reply2):
                 return self._low_cowoncy("battle")
+            if P.parse_no_battle_team(reply2):
+                return self._no_team()
             self._unrecognised("battle", reply2)
         return bot.sender.cooldown_remaining("battle")
 

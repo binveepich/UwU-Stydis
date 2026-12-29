@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
@@ -30,11 +31,20 @@ class PreviewTest(unittest.TestCase):
                 with self.client.get(path) as response:
                     self.assertEqual(response.status_code, 200)
                     self.assertIn(b"Stydis Dashboard Preview", response.data)
-        for name in ("app.js", "settings.js", "style.css"):
+        for name in ("motion.js", "app.js", "settings.js", "style.css"):
             with self.subTest(name=name):
                 with self.client.get("/static/" + name) as response:
                     self.assertEqual(response.status_code, 200)
                     self.assertTrue(response.data)
+
+    def test_reduced_motion_covers_pseudo_elements(self):
+        with self.client.get("/static/style.css") as response:
+            css = response.get_data(as_text=True)
+        # Browsers drop pseudo-elements inside :is() and :where(), so such a rule silently misses them
+        self.assertIsNone(re.search(r":(?:is|where)\([^)]*::", css))
+        rule = css.split("@media (prefers-reduced-motion: reduce)")[1].split("{")[1]
+        for part in ("*", "*::before", "*::after"):
+            self.assertIn(':root:not([data-motion="full"]) ' + part, [item.strip() for item in rule.split(",")])
 
     def test_page_shows_the_current_number_of_settings(self):
         with self.client.get("/") as response:

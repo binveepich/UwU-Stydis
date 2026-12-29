@@ -5,6 +5,8 @@
 (function () {
   "use strict";
 
+  var isDesktop = document.body.hasAttribute("data-desktop");
+
   var $ = function (id) {
     return document.getElementById(id);
   };
@@ -25,6 +27,15 @@
     if (el && fx && typeof fx.restartFx === "function" && typeof fx.motionOn === "function" && fx.motionOn()) {
       fx.restartFx(el, cls);
     }
+  }
+
+  // The rows come in once. Without the class, a later rebuild of the form does not play them again.
+  var enterTimer = 0;
+  function enterForm() {
+    var form = $("settingsForm");
+    playFx(form, "fx-in");
+    clearTimeout(enterTimer);
+    enterTimer = setTimeout(function () { form.classList.remove("fx-in"); }, 1100);
   }
 
   // Registry of controls: key -> { meta, ctl, errEl, rowEl, originalValue }
@@ -50,6 +61,8 @@
     notify: ["Webhook"],
     system: ["Dashboard", "Log", "CLI"]
   };
+
+  var MOTION_WORDS = "giao diện hiệu ứng chuyển động animation mượt tự động đầy đủ nhẹ máy yếu máy khỏe tiết kiệm pin";
 
   // The switch that turns a whole section on: its other rows are dimmed while it is off
   var MASTER_KEYS = ["sleep.enabled", "deep_sleep.enabled", "gems.enabled", "pray.enabled", "sell.enable",
@@ -253,6 +266,7 @@
         seg.appendChild(opt);
       });
       paintSeg();
+      if (window.StydisMotion) window.StydisMotion.marker(seg);
 
       return {
         node: seg,
@@ -574,11 +588,19 @@
         var words = [sectionName(sec.section), sec.section, meta.key, meta.label].concat(keyText(meta)).join(" ");
         var rowVisible = secMatch && (!query || plain(words).indexOf(query) >= 0);
         item.rowEl.hidden = !rowVisible;
+        if (rowVisible) item.rowEl.style.setProperty("--i", Math.min(shown + matchedRowsCount, 12));
         if (rowVisible) matchedRowsCount++;
       });
       sec.cardEl.hidden = matchedRowsCount === 0;
       shown += matchedRowsCount;
     });
+
+    // The motion choice belongs to this browser, not to settings.json, so it is a page of its own
+    var panel = $("motion-panel");
+    if (panel) {
+      panel.hidden = query ? plain(MOTION_WORDS).indexOf(query) < 0 : activeCategory !== "look";
+      if (!panel.hidden) shown++;
+    }
 
     var empty = $("settings-empty");
     if (empty) empty.hidden = !loadedSections.length || shown > 0;
@@ -629,7 +651,7 @@
         if (!document.body.hasAttribute("data-preview") && !isHotReloadKey(meta)) {
           var note = el("div", "restart-note");
           note.appendChild(icon("refresh-cw"));
-          note.appendChild(document.createTextNode("Có hiệu lực sau khi khởi động lại"));
+          note.appendChild(document.createTextNode(isDesktop ? "Có hiệu lực từ lần bấm Chạy sau" : "Có hiệu lực sau khi khởi động lại"));
           labelCol.appendChild(note);
         }
 
@@ -685,7 +707,7 @@
 
     applyFilters();
     updateDirty();
-    if (animateIn) playFx(form, "fx-in");
+    if (animateIn) enterForm();
   }
 
   // ==========================================================================
@@ -776,7 +798,7 @@
           var restart = !document.body.hasAttribute("data-preview") && (res.body.applied || []).some(function (k) {
             return controls[k] && !isHotReloadKey(controls[k].meta);
           });
-          toast(okMessage + (restart ? " Hãy khởi động lại Stydis để áp dụng hết." : ""), "success");
+          toast(okMessage + (restart ? (isDesktop ? " Một số mục có hiệu lực từ lần bấm Chạy sau." : " Hãy khởi động lại Stydis để áp dụng hết.") : ""), "success");
 
           // Animate saved rows
           (res.body.applied || []).forEach(function (k) {
@@ -958,6 +980,8 @@
       if (!pill) return;
       activeCategory = pill.getAttribute("data-category") || "basic";
       clearSearch();
+      enterForm();
+      playFx($("motion-panel"), "fx-in");
     });
   }
 
@@ -977,6 +1001,37 @@
     });
   }
 
+  // Motion choice: used at once and kept in this browser
+  var motion = window.StydisMotion;
+  if (motion && $("motion-panel")) {
+    var radios = document.querySelectorAll('input[name="motion"]');
+    var showMotion = function () {
+      var reason = motion.reason();
+      radios.forEach(function (r) { r.checked = r.value === motion.choice(); });
+      var text = "Đang dùng: hiệu ứng " + (motion.isFull() ? "đầy đủ" : "nhẹ") + "." +
+        (reason === "system" ? " Hệ điều hành của bạn đang tắt hiệu ứng." : "") +
+        (reason === "slow" ? " Lần đo trước cho thấy máy chạy chậm." : "") +
+        (reason === "small" ? " Máy này có ít bộ nhớ hoặc ít nhân xử lý." : "");
+      if ($("motion-status").textContent !== text) $("motion-status").textContent = text;
+      // Measured every minute, so it stays outside the text that screen readers announce
+      $("motion-fps").textContent = motion.isFull() && motion.fps()
+        ? "Trang đang chạy khoảng " + motion.fps() + " khung hình mỗi giây." : "";
+      $("btn-motion-retry").hidden = reason !== "slow";
+    };
+    radios.forEach(function (r) {
+      r.addEventListener("change", function () { motion.set(r.value); });
+    });
+    $("btn-motion-retry").addEventListener("click", function () {
+      motion.set("auto");
+      document.querySelector('input[name="motion"]:checked').focus();   // this button is hidden now
+    });
+    motion.onChange(showMotion);
+    motion.onSlow = function () {
+      toast("Máy đang chạy chậm nên Stydis đã chuyển sang hiệu ứng nhẹ. Bạn có thể đổi lại trong Cài đặt, mục Giao diện.");
+    };
+    showMotion();
+  }
+
   // Prevent accidental navigation when unsaved changes exist
   window.addEventListener("beforeunload", function (ev) {
     if (dirtyCount > 0) {
@@ -990,6 +1045,7 @@
     // Called whenever the settings tab opens: a reload would throw away changes that are not saved yet
     load: function () { return dirtyCount > 0 ? Promise.resolve() : load(); },
     save: save,
-    discard: discard
+    discard: discard,
+    toast: toast
   };
 })();

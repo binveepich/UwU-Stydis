@@ -746,7 +746,7 @@ class Sender:
         t0 = time.monotonic()
         reply = None
         try:
-            reply = self.replies.wait_own_reply(res.message_id, self.reply_timeout, t.channel)
+            reply = self.replies.wait_own_reply(res.message_id, self.reply_timeout, t.channel, kind=t.kind)
         except Exception:
             log.exception("reply wait for %r failed", t.label)
         waited = time.monotonic() - t0

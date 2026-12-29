@@ -15,12 +15,16 @@ a mention, or a reference to one of our messages). The returned dict carries `ho
 
 p11: a reply that references one of our commands which already timed out (`timed_out`, filled by the Sender) is never a
 reply to a later command: `own_reply_pred` skips it, and `feed()` logs it at DEBUG ("send late reply for <kind> (already timed out)").
+
+Two OwO replies name nobody and reference nothing: "Your inventory is empty" and the rules card. `wait_own_reply()` takes
+one as ours only when it came right after our command and no reply that names us arrives (see `_unaddressed_pred`).
 """
 import re
 import threading
 import time
 from collections import deque
 
+from core import owo_parsers
 from core.log import get_logger
 
 log = get_logger("replies")
@@ -28,6 +32,8 @@ log = get_logger("replies")
 BUFFER_SIZE = 50
 BUFFER_MAX_AGE = 120.0
 FALLBACK_LIMIT = 15
+UNADDRESSED_WINDOW_MS = 5000     # a reply that names nobody can be ours only this soon after our command
+UNADDRESSED_GRACE = 3.0          # seconds a reply that names us may still replace an "inventory is empty" text
 
 _ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")        # backslash before ASCII punctuation = markdown escape
 _WRAPPERS = re.compile(r"\*\*|__|~~|\|\|")
@@ -358,10 +364,47 @@ class ReplyWaiter:
             return True if extra is None else bool(extra(msg))
         return pred
 
-    def wait_own_reply(self, after_message_id, timeout, channel=None, fallback=True):
+    def _unaddressed_pred(self, after_message_id, kind, channel=None):
+        """Predicate: a reply that names nobody and may answer our command `after_message_id` of this kind."""
+        channel = str(channel or self.default_channel or "")
+        sent_ms = snowflake(after_message_id) >> 22
+
+        def pred(msg):
+            if msg.get("ref_id") or msg.get("mentions"):
+                return False
+            if channel and msg.get("channel_id") and msg.get("channel_id") != channel:
+                return False
+            if not 0 <= (msg["id"] >> 22) - sent_ms <= UNADDRESSED_WINDOW_MS:
+                return False
+            if owo_parsers.parse_rules_notice(msg):
+                return True
+            if kind != "inv":
+                return False
+            inv = owo_parsers.parse_inventory(msg)
+            return inv is not None and inv.empty
+        return pred
+
+    def wait_own_reply(self, after_message_id, timeout, channel=None, fallback=True, kind=None):
         """OwO's reply to the command we sent as `after_message_id`: gateway event or edit first, then (after the
-        timeout) the one history read. Returns the light dict (key `how`) or None = unanswered."""
-        return self.wait_reply(after_message_id, self.own_reply_pred(channel), timeout, channel=channel, fallback=fallback)
+        timeout) the one history read. Returns the light dict (key `how`) or None = unanswered.
+
+        A reply that names nobody could belong to another player of the channel, so a reply that names us wins: it may
+        still come for UNADDRESSED_GRACE seconds, and for the whole timeout after a rules card (that one pauses the bot)."""
+        own = self.own_reply_pred(channel)
+        unaddressed = self._unaddressed_pred(after_message_id, kind, channel)
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        reply = self.wait_reply(after_message_id, lambda m: own(m) or unaddressed(m), timeout, channel=channel, fallback=False)
+        if reply is None:
+            return self._history_fallback(snowflake(after_message_id), own, channel) if fallback else None
+        if own(reply):
+            return reply
+        rules = owo_parsers.parse_rules_notice(reply)
+        left = max(0.0, deadline - time.monotonic())
+        better = self.wait_reply(after_message_id, own, left if rules else min(left, UNADDRESSED_GRACE),
+                                 channel=channel, fallback=fallback and rules)
+        if better is not None:
+            return better
+        return None if self.should_stop() else reply
 
     def send_and_wait(self, sender, text, prio, tag, predicate, timeout, comp=None, channel=None, send_timeout=120.0,
                       kind=None, label=None):
@@ -390,6 +433,10 @@ class ReplyWaiter:
         if not result.ok or result.reply is None:
             return result, None
         reply = result.reply
+        if owo_parsers.parse_rules_notice(reply):       # not an answer to the command; core/bot.py pauses and tells the owner
+            result.ok = False
+            result.error = "OwO rules not accepted"
+            return result, None
         if predicate is None or self._safe(predicate, reply):
             return result, reply
         better = self.wait_reply(result.message_id, self.own_reply_pred(channel or ticket.channel, predicate),
