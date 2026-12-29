@@ -37,4 +37,5 @@ settings.json.*
 tokens.txt
 channels.txt
 data/states/
-tests/.work/
+tests/
+tools/
