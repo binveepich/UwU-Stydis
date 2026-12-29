@@ -1,0 +1,94 @@
+{
+    "captcha": {
+        "enabled": true,
+        "scope": "hcaptcha",
+        "episode_log": {
+            "enabled": true,
+            "dir": "logs/captcha",
+            "maxFileMB": 20,
+            "maxFiles": 5
+        },
+        "trace": {
+            "enabled": false,
+            "dir": "logs/captcha",
+            "maxFileMB": 20,
+            "maxFiles": 5
+        },
+        "deadline_seconds": 550,
+        "per_attempt_timeout_seconds": 55,
+        "safety_margin_seconds": 2.0,
+        "verify": {
+            "url": "https://owobot.com/api/captcha/verify",
+            "timeout_seconds": 10,
+            "status_code_only": true
+        },
+        "dm_confirmation": {
+            "enabled": true,
+            "watch_seconds": 90,
+            "phrase": "I have verified that you are human!"
+        },
+        "providers": {
+            "captchaly": {
+                "enabled": true,
+                "priority": 1,
+                "min_retries": 3,
+                "max_retries": 3,
+                "per_attempt_timeout_seconds": 120,
+                "api_key": "",
+                "provider_options": {
+                    "endpoint_standard": "https://v1.captchaly.com/hcaptcha",
+                    "endpoint_enterprise": "https://v1.captchaly.com/hcaptcha-enterprise",
+                    "auto_detect_enterprise": true,
+                    "captcha_type": "standard",
+                    "send_rqdata": false,
+                    "send_proxy": false
+                }
+            },
+            "yescaptcha": {
+                "enabled": true,
+                "priority": 2,
+                "max_retries": 2,
+                "per_attempt_timeout_seconds": 120,
+                "balance_low_threshold": 30,
+                "api_key": "",
+                "website_key": "",
+                "website_url": "",
+                "provider_options": {
+                    "task_type": "HCaptchaTaskProxyless",
+                    "fallback_task_type": "HCaptchaTaskProxylessM1",
+                    "poll_interval_seconds": 2.0,
+                    "poll_max_attempts": 60,
+                    "send_user_agent": false,
+                    "send_rqdata": false,
+                    "soft_id": null
+                }
+            },
+            "twocaptcha": {
+                "enabled": false,
+                "priority": 3,
+                "min_retries": 3,
+                "max_retries": 3,
+                "api_key": "",
+                "provider_options": {
+                    "api_version": "v1",
+                    "task_type": "HCaptchaTaskProxyless",
+                    "poll_interval_seconds": 3.0,
+                    "soft_id": null
+                }
+            },
+            "nonecap": {
+                "enabled": false,
+                "priority": 4,
+                "min_retries": 3,
+                "max_retries": 3,
+                "per_attempt_timeout_seconds": 120,
+                "api_key": "",
+                "provider_options": {
+                    "wait_seconds": 30,
+                    "poll_interval_seconds": 2.0,
+                    "poll_max_attempts": 60
+                }
+            }
+        }
+    }
+}

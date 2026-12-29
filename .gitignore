@@ -10,7 +10,8 @@ __pycache__/
 .env.*
 conf.json
 settings.json
-config/
+config/*
+!config/captcha.json.example
 data/state.json
 data/state.json.*
 data/dm_channels.json

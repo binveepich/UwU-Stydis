@@ -1,4 +1,7 @@
+import asyncio
+import time
 import os
+import random
 import threading
 import ctypes
 import ctypes.wintypes  # used by _trigger_alert (window centering)
@@ -14,11 +17,23 @@ ui_gateway = cli("gateway")
 
 
 class EventHandler:
+    _solving_lock = False
+    _is_solving = False
+    _captcha_loop = None
+    _captcha_thread = None
+
     def __init__(self, bot):
         self.bot = bot
         self.ui = UI()
         self.is_ready = False
         self.captcha_detected = False
+        self._solve_task = None
+        self._is_solving = False
+        self._captcha_loop = None
+        self._captcha_thread = None
+        self._dm_watch_task = None
+        self._user_confirmed_exit = False
+        self._solving_lock = False
         self._last_message_id = None
         self._current_user_id = None
         self._settings_displayed = False
@@ -184,11 +199,12 @@ class EventHandler:
                 return
 
             result = self._issue_checker(m)
-            if result == "captcha":
-                self.bot.apply_captcha_stop_policy("operator_required")
-                self._trigger_alert()
-                self._captcha_notify()
+            if result == "captcha" and not self.captcha_detected and not self._solving_lock:
+                self.captcha_detected = True
+                log.warning("CAPTCHA/BAN message from OwO detected - pausing farming for the in-process solve")
+                self.bot.pause("captcha_detected")
                 app_link.send(captcha=True)
+                threading.Thread(target=self._run_captcha_thread, name="captcha-handle", daemon=True).start()
                 return
 
             if self.bot.gems and self.bot.config.gems_enabled == "YES":
@@ -217,13 +233,242 @@ class EventHandler:
         hook(content)
 
     # ---- captcha episode (p05/p06: in-process, one at a time) ---------------------------
-    def _captcha_notify(self):
+    def _run_captcha_thread(self):
+        """Thread target of the captcha hand-off: never lets an exception escape the thread."""
+        try:
+            self._handle_captcha()
+        except Exception:
+            log.exception("[captcha] episode thread crashed")
+
+    def _handle_captcha(self):
+        """Run ONE in-process captcha episode (no os.execv, no subprocess hand-off)."""
+        bot = self.bot
+        if getattr(bot, "_captcha_episode_in_progress", False):
+            log.info("[captcha] episode already in progress, ignoring")
+            return
+
+        bot._captcha_episode_in_progress = True
+        self._solving_lock = True
+        self._is_solving = True
+        try:
+            self._trigger_alert()
+
+            if not self._captcha_available():
+                log.error("[captcha] no provider enabled - captcha solving disabled")
+                self._apply_captcha_stop_policy("operator_required")
+                self._captcha_notify("captcha_detected")
+                self._operator_action_required()
+                return
+
+            loop = self._ensure_captcha_loop()
+            future = asyncio.run_coroutine_threadsafe(self._captcha_episode(), loop)
+            self._await_episode(future)
+        except Exception:
+            log.exception("[captcha] episode crashed")
+        finally:
+            bot._captcha_episode_in_progress = False
+            self._finish_captcha_episode()
+
+    def _await_episode(self, future, poll_seconds=5.0):
+        """Block until the solve phase finishes, but never forever if the loop thread died."""
+        while True:
+            try:
+                future.result(timeout=poll_seconds)
+                return
+            except TimeoutError:
+                if future.done():
+                    raise
+                thread = self._captcha_thread
+                if thread is None or not thread.is_alive():
+                    log.error("[captcha] captcha loop died during the episode")
+                    return
+
+    def _captcha_available(self) -> bool:
+        check = getattr(self.bot, "has_captcha_resolver", None)
+        if callable(check):
+            try:
+                return bool(check())
+            except Exception:
+                log.exception("[captcha] has_captcha_resolver() failed")
+                return True
+        return True
+
+    def _operator_action_required(self):
+        log.error("[captcha] operator_action_required: check config/captcha.json providers, "
+                  "then restart")
+
+    def _ensure_captcha_loop(self):
+        """Start (once) the dedicated asyncio loop the captcha subsystem runs on."""
+        loop = self._captcha_loop
+        thread = self._captcha_thread
+        if loop is not None and not loop.is_closed() and thread is not None and thread.is_alive():
+            return loop
+        loop = asyncio.new_event_loop()
+        self._captcha_loop = loop
+        self._captcha_thread = threading.Thread(target=self._captcha_loop_main, args=(loop,),
+                                                name="captcha-loop", daemon=True)
+        self._captcha_thread.start()
+        return loop
+
+    def _captcha_loop_main(self, loop):
+        asyncio.set_event_loop(loop)
+        try:
+            loop.run_forever()
+        except Exception:
+            log.exception("[captcha] captcha loop crashed")
+
+    async def _captcha_episode(self):
+        from utils.captcha_solver.base import CaptchaStatus
+        from utils.captcha_solver.config_loader import ConfigError, load_captcha_config
+        from utils.captcha_solver.dm_watcher import watch_dm_confirmation
+        from utils.captcha_solver.failover import run_failover
+
+        episode_start = time.monotonic()
+        try:
+            cfg = load_captcha_config()
+        except ConfigError as exc:
+            log.error("[captcha] config invalid: %s - captcha NOT solved, farming stays paused", exc)
+            self.bot.report_captcha_failure(None, reason="config_invalid")
+            self.bot.notify_human_required(None, reason="config_invalid")
+            self._operator_action_required()
+            self._captcha_notify("captcha_failed", episode_start)
+            return
+
+        if not cfg.enabled:
+            log.warning("[captcha] disabled in config, skipping")
+            return
+
+        self.bot.pause("captcha_detected")
+        self._captcha_notify("captcha_detected", episode_start)
+        log.info("[captcha] episode start | deadline=%.0fs per_attempt=%.0fs providers=%s",
+                 cfg.deadline_seconds, cfg.per_attempt_timeout,
+                 ",".join(p.name for p in cfg.providers) or "none")
+
+        self._captcha_deadline_handled = False
+        deadline_task = asyncio.create_task(
+            self._captcha_deadline_task(cfg.deadline_seconds, episode_start))
+        solve_task = asyncio.create_task(run_failover(
+            bot=self.bot,
+            discord_token=getattr(self.bot, "token", "") or "",
+            user_id=getattr(self.bot, "user_id", "") or "",
+            sitekey=cfg.website_key,
+            url="https://owobot.com",
+            cfg=cfg))
+        self._captcha_solve_task = solve_task
+        try:
+            result = await solve_task
+        except asyncio.CancelledError:
+            log.warning("[captcha] episode cancelled by the deadline task")
+            return
+        except Exception:
+            log.exception("[captcha] failover crashed")
+            self.bot.report_captcha_failure(None, reason="exception")
+            self.bot.notify_human_required(None, reason="exception")
+            self._operator_action_required()
+            self._captcha_notify("captcha_failed", episode_start)
+            return
+        finally:
+            self._captcha_solve_task = None
+            deadline_task.cancel()
+            try:
+                await deadline_task
+            except (asyncio.CancelledError, Exception):
+                pass
+
+        if result.status is CaptchaStatus.SOLVED:
+            self._captcha_notify("captcha_resolved", episode_start)
+            cooldown = random.uniform(3.7, 8.6)
+            log.info("[captcha] solved by %s in %.1fs, resuming farming in %.1fs",
+                     result.provider, result.elapsed_seconds, cooldown)
+            await asyncio.sleep(cooldown)
+            self.bot.resume("captcha_detected")
+            self._finish_captcha_episode()
+            task = asyncio.create_task(
+                watch_dm_confirmation(self.bot, result, cfg, since=episode_start))
+            self._dm_watch_task = task
+            task.add_done_callback(self._on_dm_watch_done)
+        else:
+            self.bot.report_captcha_failure(result)
+            self.bot.notify_human_required(result)
+            if result.status is CaptchaStatus.DEADLINE_EXCEEDED:
+                self._captcha_deadline_expired(episode_start)
+            else:
+                self._apply_captcha_stop_policy(getattr(result, "reason", None) or "failed")
+                self._captcha_notify("captcha_failed", episode_start)
+            if result.status in (CaptchaStatus.MISCONFIGURED, CaptchaStatus.NEEDS_HUMAN):
+                self._operator_action_required()
+
+    def _on_dm_watch_done(self, task):
+        """Consume the T3 task result so a failure is logged (and never 'never retrieved')."""
+        try:
+            if task.cancelled():
+                return
+            exc = task.exception()
+            if exc is not None:
+                log.error("[captcha] dm watcher crashed", exc_info=exc)
+                return
+            res = task.result()
+            log.info("[captcha] T3_result confirmed=%s provider=%s",
+                     bool(getattr(res, "t3_confirmed", False)),
+                     getattr(res, "provider", None))
+        except Exception:
+            log.exception("[captcha] dm watcher callback failed")
+
+    def _captcha_notify(self, event="captcha_detected", episode_start=None, status=None):
         """Notify the operator while dispatch stays paused."""
         try:
-            threading.Thread(target=_webhook.notify_captcha, args=(self.bot, "captcha_detected"),
+            elapsed = (time.monotonic() - episode_start) if episode_start is not None else None
+            threading.Thread(target=_webhook.notify_captcha,
+                             args=(self.bot, event, elapsed, status),
                              name="captcha-webhook", daemon=True).start()
         except Exception:
-            log.exception("could not start the security notification")
+            log.exception("[captcha] could not start the security notification")
+
+    async def _captcha_deadline_task(self, seconds, episode_start):
+        """Sleep the episode deadline, then fail the episode (idempotent)."""
+        try:
+            await asyncio.sleep(max(0.0, float(seconds)))
+        except asyncio.CancelledError:
+            return
+        solve_task = getattr(self, "_captcha_solve_task", None)
+        if solve_task is not None and not solve_task.done():
+            solve_task.cancel()
+            try:
+                await asyncio.wait_for(solve_task, timeout=5.0)
+            except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                pass
+        self._captcha_deadline_expired(episode_start)
+
+    def _captcha_deadline_expired(self, episode_start=None):
+        """Deadline expiry -> sticky flag + timeout webhook + stop policy (idempotent)."""
+        if getattr(self, "_captcha_deadline_handled", False):
+            return False
+        self._captcha_deadline_handled = True
+        log.error("[captcha_episode] deadline expired: episode exceeded the wall-clock budget")
+        self._apply_captcha_stop_policy("deadline_exceeded")
+        self._captcha_notify("captcha_timeout", episode_start, status="timeout")
+        return True
+
+    def _apply_captcha_stop_policy(self, reason="failed"):
+        """Pause + sticky flag, never auto-retry. Idempotent."""
+        helper = getattr(self.bot, "apply_captcha_stop_policy", None)
+        if callable(helper):
+            try:
+                return helper(reason)
+            except Exception:
+                log.exception("[captcha_episode] stop policy failed")
+        try:
+            self.bot.captcha_flag = str(reason or "failed")
+        except Exception:
+            pass
+        return True
+
+    def _finish_captcha_episode(self):
+        """Close the episode: re-arm detection so the next captcha notice starts a new one."""
+        self._is_solving = False
+        self._solving_lock = False
+        if getattr(self.bot, "captcha_flag", None) is None:
+            self.captcha_detected = False
 
     def _trigger_alert(self):
         try:
@@ -308,6 +553,13 @@ class EventHandler:
             is_dm = bool(dm_id and channel_id == str(dm_id))
 
             if is_dm:
+                try:
+                    from utils.captcha_solver.dm_watcher import classify_dm
+                    phrase = getattr(getattr(getattr(self.bot, "captcha_cfg", None), "dm_confirmation", None), "phrase", None)
+                    if classify_dm(combined, phrase) is not None:
+                        return None
+                except Exception:
+                    pass
                 note = combined.casefold()
                 if any(phrase in note for phrase in (
                     "verified that you are human",
@@ -347,6 +599,13 @@ class EventHandler:
             return None
 
     def disconnect(self):
+        loop = getattr(self, "_captcha_loop", None)
+        if loop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(loop.stop)
+            except Exception:
+                pass
+        self._captcha_loop = None
         try:
             self.bot.discord_bot.gateway.close()
         except Exception:

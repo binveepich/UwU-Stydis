@@ -26,6 +26,15 @@ def build_number_fallback(state, config=None):
     return saved or DEFAULT_BUILD_NUMBER
 
 
+def _fmt_seconds(value):
+    """550.0 -> "550", 2.5 -> "2.5" (log lines only)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return ("%d" % number) if number.is_integer() else ("%g" % number)
+
+
 LOW_COWONCY_BALANCE = 100            # p11: a balance below this is logged once as WARN "cash low cowoncy"
 
 
@@ -113,12 +122,19 @@ class OwOBot:
         )
         self.sender.on_reply_timeout = self._on_reply_timeout     # p11: bot_state reply_timeouts
 
+        # p05: multi-provider captcha subsystem (config/captcha.json)
+        self.captcha_resolver = None
+        self.captcha_cfg = None
+        self.captcha_providers = []
         self.captcha_flag = None
         self._captcha_since = None
         self._captcha_lock = threading.Lock()
         self.farming_paused = False
+        self._captcha_episode_in_progress = False
+        self._owo_session_manager = None
         self._resume_event = threading.Event()
         self._resume_event.set()
+        self._init_captcha()
 
         self._is_ready = False
 
@@ -260,6 +276,65 @@ class OwOBot:
     def total_texts(self):
         return self.sender.counts.get("text", 0)
 
+    def _init_captcha(self):
+        """Load config/captcha.json, build the enabled providers, then PROBE them once."""
+        self.captcha_cfg = None
+        self.captcha_providers = []
+        self.captcha_probe_results = {}
+        abort_reason = None
+        try:
+            from utils.captcha_solver.config_loader import ConfigError, load_captcha_config
+            from utils.captcha_solver.failover import (
+                CaptchaConfigError, apply_startup_probe, build_providers,
+                probe_startup_providers,
+            )
+
+            cfg = load_captcha_config()
+            self.captcha_cfg = cfg
+            if not cfg.enabled:
+                _log.warning("[captcha] disabled in config/captcha.json")
+                return
+            self.captcha_providers = build_providers(cfg)
+            if not self.captcha_providers:
+                _log.error("[captcha] no provider enabled - captcha solving disabled")
+                return
+
+            kept = []
+            for provider, usable, detail in probe_startup_providers(self.captcha_providers):
+                keep, level, message = apply_startup_probe(provider.name, usable, detail)
+                self.captcha_probe_results[provider.name] = (usable, detail)
+                {"info": _log.info, "warning": _log.warning, "error": _log.error}.get(
+                    level, _log.info)(message)
+                if keep:
+                    kept.append(provider)
+            if len(kept) != len(self.captcha_providers):
+                self.captcha_providers = kept
+            if not kept:
+                abort_reason = ("no captcha provider usable after the startup probe (all were "
+                                "dropped: auth failure or balance below threshold)")
+                _log.error("[captcha] %s", abort_reason)
+            else:
+                _log.info("[captcha] ready: providers=%s deadline=%s verify_url=%s",
+                          ",".join(p.name for p in self.captcha_providers),
+                          _fmt_seconds(cfg.deadline_seconds), cfg.verify.url)
+        except ConfigError as exc:
+            _log.error("[captcha] config invalid: %s", exc)
+        except Exception:
+            _log.exception("[captcha] initialization failed")
+        if abort_reason:
+            raise CaptchaConfigError(abort_reason)
+
+    @property
+    def token(self) -> str:
+        """The Discord user token (the captcha session authenticates with it; never logged)."""
+        return getattr(self.config, "token", None) or ""
+
+    @property
+    def user_id(self) -> str:
+        """Discord account id: from READY, else decoded from the token (captcha session cache key)."""
+        user = self.user if isinstance(self.user, dict) else {}
+        return str(user.get("id") or account_user_id(self.config) or "")
+
     @property
     def token(self) -> str:
         """The Discord user token. Never logged."""
@@ -359,6 +434,11 @@ class OwOBot:
         _log.info("Bot stopped | total commands=%s total texts=%s | status IDLE", self.total_commands, self.total_texts)
         self.stop_finished.set()
 
+    def has_captcha_resolver(self) -> bool:
+        """True when the multi-provider captcha subsystem has at least one usable provider."""
+        cfg = getattr(self, "captcha_cfg", None)
+        return bool(cfg and cfg.enabled and getattr(self, "captcha_providers", None))
+
     def request_stop(self, reason, exit_code=None):
         """Stop the bot for a reason that is not Ctrl+C (HTTP 401 from the sender, autoStop...). Main exits afterwards."""
         if self.stop_reason is None:
@@ -414,21 +494,61 @@ class OwOBot:
         Returns True when the policy was applied by this call.
         """
         reason = str(reason or "failed")
-        with self._captcha_lock:                # never in the middle of the resume of the captcha before
-            if self.captcha_flag == reason:
+        lock = getattr(self, "_captcha_lock", None)
+        if lock is not None:
+            lock.acquire()
+        try:
+            if getattr(self, "captcha_flag", None) == reason:
                 return False
             self.captcha_flag = reason
             self._captcha_since = time.monotonic()
-            if self.events is not None:
+            if getattr(self, "events", None) is not None:
                 self.events.captcha_detected = True
             try:
                 self.pause("captcha_" + reason)
-                self.sender.pause_rejecting("captcha_" + reason)    # a command that waits in the queue must not go out later
+                sender = getattr(self, "sender", None)
+                if hasattr(sender, "pause_rejecting"):
+                    sender.pause_rejecting("captcha_" + reason)
             except Exception:
                 _log.exception("[captcha_episode] pause failed while applying the stop policy")
+        finally:
+            if lock is not None:
+                lock.release()
         _log.error("[captcha_episode] stop policy applied (reason=%s): farming stays paused, "
                    "no automatic retry -- resolve it manually and resume", reason)
         return True
+
+    def clear_captcha_flag(self):
+        """Clear the sticky flag (confirmed success only)."""
+        if getattr(self, "captcha_flag", None) is None:
+            return False
+        self.captcha_flag = None
+        _log.info("[captcha_episode] sticky flag cleared")
+        return True
+
+    def report_captcha_failure(self, result=None, reason=None):
+        """Announce an unsuccessful captcha episode (farming stays paused)."""
+        status = getattr(result, "status", None)
+        status_value = getattr(status, "value", status) or "unknown"
+        detail = reason or getattr(result, "reason", None) or "unknown"
+        _log.error("[captcha] NOT SOLVED status=%s reason=%s", status_value, detail)
+        bot_state.update("captcha_last_event", {"event": "failed", "at": time.time()})
+        ui_system.err("[captcha] not solved (%s: %s) - farming stays paused"
+                      % (status_value, detail))
+
+    def notify_human_required(self, result=None, reason=None):
+        """The owner has to finish the captcha by hand: beep + a console line."""
+        status = getattr(result, "status", None)
+        status_value = getattr(status, "value", status) or "unknown"
+        detail = reason or getattr(result, "reason", None) or "unknown"
+        _log.error("[captcha] human required (status=%s reason=%s)", status_value, detail)
+        ui_system.err("[captcha] HUMAN REQUIRED (%s: %s) - finish it in Discord, then restart"
+                      % (status_value, detail))
+        try:
+            sys.stdout.write("\a")
+            sys.stdout.flush()
+        except Exception:
+            pass
 
     def resume_after_captcha(self):
         """The person solved the captcha: OwO confirmed it, or they said so in the app. Nothing is sent at once. False when
@@ -450,9 +570,8 @@ class OwOBot:
         threading.Thread(target=_webhook.notify_captcha, args=(self, "captcha_resolved", elapsed),
                          name="captcha-webhook", daemon=True).start()
         return True
-
     def is_captcha_mode(self) -> bool:
-        return bool(self.events and self.events.captcha_detected)
+        return bool(self.events and (getattr(self.events, "_is_solving", False) or self.events.captcha_detected))
 
     def should_stop(self) -> bool:
         return self.stop_event.is_set() or self.config.stopped

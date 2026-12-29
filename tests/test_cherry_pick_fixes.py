@@ -628,29 +628,28 @@ def test_issue_checker_ignores_other_users_and_other_channels():
     assert handler._issue_checker(_msg("<@777> please complete your captcha", channel="555")) is None
 
 
-def test_issue_checker_ignores_dm_advice_but_detects_failure():
+def test_issue_checker_ignores_dm_advice_and_verdicts():
     handler = _events()
     assert handler._issue_checker(_msg("I have verified that you are human!", channel="900")) is None
-    assert handler._issue_checker(_msg("Captchas failed to solve within 10 minutes", channel="900")) == "captcha"
+    assert handler._issue_checker(_msg("Captchas failed to solve within 10 minutes", channel="900")) is None
     assert handler._issue_checker(_msg("Please make sure to solve captchas within 10 minutes", channel="900")) is None
 
 
-def test_security_hook_pauses_and_alerts_once(monkeypatch):
+def test_security_hook_pauses_and_starts_solver_once(monkeypatch):
     handler = _events()
     handler._last_message_id = None
     handler.bot.gems = None
     actions = []
-
-    def policy(reason):
-        handler.captcha_detected = True         # core/bot.py sets it together with the pause
-        actions.append(reason)
-    handler.bot.apply_captcha_stop_policy = policy
-    monkeypatch.setattr(handler, "_trigger_alert", lambda: actions.append("alert"))
-    monkeypatch.setattr(handler, "_captcha_notify", lambda: actions.append("notify"))
+    handler.bot.pause = lambda reason: actions.append(("pause", reason))
+    monkeypatch.setattr(handler, "_run_captcha_thread", lambda: actions.append(("solve", None)))
     for index in ("one", "two"):
         message = {**_msg("<@777> please complete your captcha"), "id": index}
         response = types.SimpleNamespace(event=types.SimpleNamespace(message=True),
                                          parsed=types.SimpleNamespace(auto=lambda: message))
         handler._security(response)
+    import time
+    deadline = time.monotonic() + 1.0
+    while ("solve", None) not in actions and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert handler.captcha_detected
-    assert actions == ["operator_required", "alert", "notify"]
+    assert actions == [("pause", "captcha_detected"), ("solve", None)]

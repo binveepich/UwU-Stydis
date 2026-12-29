@@ -162,13 +162,70 @@ def info_lines(config, bot=None, max_runtime=None):
     else:
         rows.append(("autostop", "off"))
 
-    rows.append(("captcha", _captcha_text(config)))
+    rows.append(("captcha", _captcha_text(config, bot)))
     return rows
 
 
-def _captcha_text(config):
-    from core.webhook import resolve_url
-    return "operator required, webhook %s" % ("✓" if resolve_url(config) else "—")
+def _probe_state(usable, detail):
+    """Human label for one startup probe result (Phase 5)."""
+    text = str(detail or "")
+    if text.startswith("auth_failed"):
+        return "auth_failed"
+    if text.startswith("probe_unavailable"):
+        return "unavailable"
+    if text.startswith("balance_below_min") or usable is False:
+        return "warn"
+    return "ok"
+
+
+def _probe_balance(detail):
+    """Balance text from a probe detail ("balance=0.15", "balance_below_min:0") or "?"."""
+    text = str(detail or "")
+    if "balance=" in text:
+        return text.split("balance=", 1)[1].split()[0]
+    if text.startswith("balance_below_min:"):
+        return text.split(":", 1)[1]
+    return "?"
+
+
+def _captcha_text(config, bot=None):
+    """Startup captcha block (Phase 5): provider order, balance and probe outcome per provider."""
+    try:
+        from core.webhook import resolve_url
+        hook = bool(resolve_url(config))
+    except Exception:
+        hook = False
+
+    if bot is None:
+        block = config.get("captcha", {}) or {}
+        enabled = bool(block.get("enabled")) if isinstance(block, dict) else False
+        return "%s, webhook %s" % ("enabled" if enabled else "off", "✓" if hook else "—")
+
+    active = list(getattr(bot, "captcha_providers", None) or [])
+    if not active:
+        return "off, webhook %s" % ("✓" if hook else "—")
+
+    cfg = getattr(bot, "captcha_cfg", None)
+    configured = list(getattr(cfg, "providers", None) or [])
+    probes = getattr(bot, "captcha_probe_results", None) or {}
+    if not configured:
+        configured = active
+
+    lines = ["providers:"]
+    order = []
+    for index, item in enumerate(configured, start=1):
+        name = getattr(item, "name", "?")
+        priority = getattr(item, "priority", index)
+        running = any(getattr(p, "name", None) == name for p in active)
+        if not running and name not in probes:
+            lines.append("[%d] %s DISABLED" % (index, name))
+            continue
+        usable, detail = probes.get(name, (True, ""))
+        lines.append("[%d] %s balance=%s probe=%s"
+                     % (index, name, _probe_balance(detail), _probe_state(usable, detail)))
+        order.append("%d:%s" % (priority, name))
+    lines.append("order: %s" % (" -> ".join(order) if order else "none"))
+    return "\n".join(lines)
 
 
 def format_info_block(config, color=True, bot=None, max_runtime=None):
